@@ -4164,6 +4164,37 @@ mod tests {
         assert!(parse(&["sb", "runs", "p-1a2b3c4d", "--state", "failed"]).is_ok());
     }
 
+    /// `cua sb port-forward` listens on loopback unless `--bind` says otherwise.
+    #[test]
+    fn port_forward_takes_a_bind_address() {
+        use std::net::{IpAddr, Ipv4Addr};
+        let parse =
+            |a: &[&str]| Cli::try_parse_from(std::iter::once("cua").chain(a.iter().copied()));
+        let bind = |a: &[&str]| match parse(a).unwrap().command {
+            Command::Sandbox(cmd) => match *cmd {
+                sandbox::SandboxCmd::PortForward { bind, .. } => bind,
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            bind(&["sb", "port-forward", "dev", "8080"]),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+        assert_eq!(
+            bind(&[
+                "sb",
+                "port-forward",
+                "dev",
+                "3211:3311",
+                "--bind",
+                "0.0.0.0"
+            ]),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        );
+        assert!(parse(&["sb", "port-forward", "dev", "8080", "--bind", "localhost"]).is_err());
+    }
+
     /// Runs the test future `f` builds the way `main` runs a command: on an
     /// 8 MiB thread blocking on a 2-worker runtime with 8 MiB stacks, so a
     /// whole command's unoptimized frames fit without `RUST_MIN_STACK`
