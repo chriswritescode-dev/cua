@@ -95,6 +95,8 @@ export const WEBKIT_PAGE_OPS = [
   "notifications.list",
   "notifications.markAllRead",
   "notifications.markRead",
+  "notifications.delete",
+  "notifications.deleteAll",
   "spaces.usage",
   "spaces.reach",
   "spaces.windows",
@@ -290,6 +292,8 @@ export function webkitPageOps(request: Request, toHostStatus: (h: WkHostState) =
     "notifications.list": list("notifications.list"),
     "notifications.markAllRead": none("notifications.markAllRead"),
     "notifications.markRead": none("notifications.markRead"),
+    "notifications.delete": none("notifications.delete"),
+    "notifications.deleteAll": none("notifications.deleteAll"),
 
     "spaces.usage": call("spaces.usage"),
     "spaces.reach": call("spaces.reach"),

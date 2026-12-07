@@ -64,7 +64,7 @@ from ._native import *  # noqa: F401,F403
 from ._native import Cua, CuaConfig
 from ._native import Sandbox as SandboxHandle
 
-__version__ = "0.27.7"  # x-release-please-version
+__version__ = "0.31.16"  # x-release-please-version
 
 
 # ── Sandbox refs ───────────────────────────────────────────────────────────

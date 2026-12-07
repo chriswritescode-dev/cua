@@ -74,6 +74,8 @@ impl ServerConfig {
 pub(crate) struct Bridge {
     pub upstream_url: String,
     pub headers: Vec<(String, String)>,
+    /// The upstream client's connect timeout, for the relay's TCP/CONNECT.
+    pub connect_timeout: Duration,
     pub expires: SystemTime,
 }
 
@@ -2069,6 +2071,7 @@ impl DaemonService for Svc {
                 Bridge {
                     upstream_url,
                     headers: ws_headers,
+                    connect_timeout: client.connect_timeout(),
                     expires,
                 },
             );
