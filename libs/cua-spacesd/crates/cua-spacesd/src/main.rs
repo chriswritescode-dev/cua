@@ -406,6 +406,10 @@ fn promote_spacesd_env_vars() {
 }
 
 fn main() {
+    // A hardware encoder probe child (see `cua_spacesd_desktop::encoder_probe`)
+    // probes one backend, prints the result and exits.
+    #[cfg(not(cua_headless))]
+    cua_media_codec::probe::maybe_run_probe_child();
     // Before any thread or child: only this process keeps the capabilities
     // it was started with (see `cua_spacesd_server::privilege`).
     #[cfg(unix)]
@@ -891,6 +895,13 @@ async fn serve(args: ServeArgs, join: Option<JoinArgs>) -> Result<Exit, BoxError
         let desktop = if no_desktop {
             None
         } else {
+            // Probe the hardware encoders now, each in a child that is killed
+            // if its GPU driver hangs, so `GetCapabilities` never waits on one.
+            if let Ok(isolation) = cua_media_codec::probe::Isolation::current_exe(
+                cua_spacesd_desktop::encoder_probe::PROBE_CHILD_TIMEOUT,
+            ) {
+                cua_spacesd_desktop::encoder_probe::start_host_probe(isolation);
+            }
             match cua_spacesd_desktop::grpc::DesktopServiceProvider::for_host(ctx.clone()) {
                 Ok(provider) => Some(provider),
                 Err(error) => {
@@ -1181,7 +1192,32 @@ fn linux_display_available(
         return true;
     }
     let number = rest.split('.').next().unwrap_or("");
-    !number.is_empty() && x11_dir.join(format!("X{number}")).exists()
+    if number.is_empty() {
+        return false;
+    }
+    let path = x11_dir.join(format!("X{number}"));
+    if path.exists() {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    return probe_abstract_x11(&path).is_ok();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+// Linux X servers can listen only on the abstract address, which has the
+// same name as the filesystem socket with a leading NUL. Never block daemon
+// startup waiting for space in the server's connection queue.
+#[cfg(target_os = "linux")]
+fn probe_abstract_x11(path: &std::path::Path) -> std::io::Result<()> {
+    use socket2::{Domain, SockAddr, Socket, Type};
+
+    let mut name = std::ffi::OsString::from("\0");
+    name.push(path);
+    let addr = SockAddr::unix(name)?;
+    let socket = Socket::new(Domain::UNIX, Type::STREAM, None)?;
+    socket.set_nonblocking(true)?;
+    socket.connect(&addr)
 }
 
 async fn wait_for_signal() {
@@ -1247,6 +1283,27 @@ fn write_private_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<(
 
 #[cfg(all(test, not(cua_headless)))]
 mod tests {
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn detects_an_abstract_only_x11_display() {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::net::{SocketAddr, UnixListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("X1");
+        let addr = SocketAddr::from_abstract_name(path.as_os_str().as_bytes()).unwrap();
+        let listener = UnixListener::bind_addr(&addr).unwrap();
+        let avail = |d| super::linux_display_available(Some(d), None, None, dir.path());
+
+        assert!(!path.exists());
+        assert!(avail(":1"));
+        assert!(avail("unix:1.0"));
+        assert!(!avail(":2"));
+        drop(listener);
+        assert!(!avail(":1"));
+    }
+
     #[test]
     fn a_display_needs_its_socket() {
         let dir = tempfile::tempdir().unwrap();

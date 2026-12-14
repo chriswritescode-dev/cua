@@ -24,7 +24,7 @@ on:
         required: true
         type: string
       quick:
-        description: "PR quick lane: only the shared lane, on the Electron harness (not a certification)"
+        description: "PR quick lane: the shared lane on the Electron and WKWebView harnesses plus the native lane (app launch and focus), not a certification"
         required: false
         type: boolean
         default: false
@@ -145,14 +145,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(inputs.quick && '["shared"]' || '["shared","native","capture","browser"]') }}
+        lane: ${{ fromJSON(inputs.quick && '["shared","native"]' || '["shared","native","capture","browser"]') }}
     env:
       CUA_E2E_SOURCE_SHA: ${{ inputs.source_sha }}
       CUA_E2E_WORKFLOW_SHA: ${{ github.sha }}
       CUA_E2E_REBUILD: ${{ inputs.rebuild_of_released_source && 'true' || 'false' }}
       CUA_E2E_INTERNAL_LANE: ${{ matrix.lane }}
-      # The PR quick lane runs the core Electron cells only; empty runs every host.
-      CUA_E2E_HARNESS_FILTER: ${{ inputs.quick && 'electron' || '' }}
+      # The PR quick lane runs the Electron (Chromium engine) and WKWebView cells of the shared
+      # lane: #8089 broke type_text into both engines and an Electron-only run cannot see
+      # the WKWebView path (Electron refuses background AX type_text by design). The native lane
+      # always runs whole, because launch_app, focus and installed-app tests live there
+      # (#8220 shipped broken because no PR lane ran them). Empty runs every host.
+      CUA_E2E_HARNESS_FILTER: ${{ inputs.quick && matrix.lane == 'shared' && 'electron,wkwebview' || '' }}
 
     steps:
       - name: Validate requested source SHA
@@ -215,6 +219,27 @@ jobs:
           if [[ "${CUA_E2E_INTERNAL_LANE}" == capture ]]; then
             python3 -c 'import tkinter; print("Tk", tkinter.TkVersion)'
           fi
+
+      - name: Install pinned Helium for browser compatibility
+        if: matrix.lane == 'browser'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$(uname -m)" in
+            arm64) architecture=arm64; digest=418e7339807161cbdac42dba70520679970576d50f5aa4f30a3f0862feb4a1d9 ;;
+            x86_64) architecture=x86_64; digest=6e358eb02828a568df70d2cd13aed4f6f7db23896c11787ac1b9c621bc5d6e34 ;;
+            *) echo "unsupported Helium architecture" >&2; exit 2 ;;
+          esac
+          image="${RUNNER_TEMP}/helium.dmg"
+          mount="${RUNNER_TEMP}/cua-helium-mount"
+          curl --fail --location --retry 3 --output "${image}" \
+            "https://github.com/imputnet/helium-macos/releases/download/0.18.1.1/helium_0.18.1.1_${architecture}-macos.dmg"
+          echo "${digest}  ${image}" | shasum -a 256 --check
+          test ! -e /Applications/Helium.app
+          hdiutil attach "${image}" -nobrowse -readonly -mountpoint "${mount}"
+          trap 'hdiutil detach "${mount}"' EXIT
+          sudo ditto "${mount}/Helium.app" /Applications/Helium.app
+          echo "CUA_E2E_INCLUDE_HELIUM=1" >> "${GITHUB_ENV}"
 
       - name: Run hosted macOS lane
         shell: bash

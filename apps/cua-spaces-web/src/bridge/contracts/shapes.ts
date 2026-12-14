@@ -817,7 +817,13 @@ const LocalStatusShape = ref(
     fix: optNull(
       ref(
         "RuntimeFix",
-        obj<RuntimeFix>()({ action: nullable(oneOf("install-docker", "start-docker")), label: str, note: nullable(str), busy: bool, termsUrl: nullable(str) }),
+        obj<RuntimeFix>()({
+          action: nullable(oneOf("setup-wsl", "restart-app", "open-windows-features")),
+          label: str,
+          note: nullable(str),
+          busy: bool,
+          termsUrl: nullable(str),
+        }),
       ),
     ),
     hostArch: opt(str),
@@ -1884,6 +1890,8 @@ export const OP_SHAPES: Record<OpName, Schema> = {
   "notifications.list": list(NotificationShape),
   "notifications.markAllRead": nul,
   "notifications.markRead": nul,
+  "notifications.delete": nul,
+  "notifications.deleteAll": nul,
 
   "crashReporting.config": CrashReportingConfigShape,
   "spaces.usage": nullable(obj<SpaceUsage>()({ memoryUsed: num, memoryTotal: num, memoryLimited: bool, diskUsed: num, diskTotal: num, diskLimited: bool })),
@@ -2336,6 +2344,8 @@ export const WEBKIT_SHAPES: Partial<Record<WebkitMethod, Schema>> = {
   "notifications.list": list(NotificationShape),
   "notifications.markAllRead": nul,
   "notifications.markRead": nul,
+  "notifications.delete": nul,
+  "notifications.deleteAll": nul,
   "crashReporting.config": CrashReportingConfigShape,
   "spaces.usage": OP_SHAPES["spaces.usage"],
   "spaces.reach": OP_SHAPES["spaces.reach"],

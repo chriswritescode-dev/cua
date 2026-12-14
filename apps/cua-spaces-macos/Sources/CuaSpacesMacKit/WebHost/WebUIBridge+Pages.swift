@@ -313,6 +313,15 @@ extension WebUIBridge {
             guard let ids = args["ids"] as? [String] else { throw Failure.badArgs("ids: array of strings") }
             await model.persistent.markRead(ids: ids)
             return NSNull()
+        case "notifications.delete":
+            guard model.persistent.canCallTools else { throw Failure.unsupported(serviceDownMessage) }
+            guard let ids = args["ids"] as? [String] else { throw Failure.badArgs("ids: array of strings") }
+            await model.persistent.deleteNotifications(ids: ids)
+            return NSNull()
+        case "notifications.deleteAll":
+            guard model.persistent.canCallTools else { throw Failure.unsupported(serviceDownMessage) }
+            await model.persistent.deleteAllNotifications()
+            return NSNull()
 
         // The page's crash reporter (CUA-2343): the build's DSN and release.
         case "crashReporting.config":
@@ -430,7 +439,8 @@ extension WebUIBridge {
                 return NSNull()
             }
             // Screen Recording and Accessibility: the app's guide to the
-            // pane (PermissionFlow), never macOS's bare prompt.
+            // pane (PermissionFlow). With no row for the app in the pane's
+            // list, the guide asks macOS once, and its prompt adds the row.
             if !PermissionGuide.guide(url) { NSWorkspace.shared.open(u) }
             return NSNull()
 

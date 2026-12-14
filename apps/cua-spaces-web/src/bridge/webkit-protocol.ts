@@ -166,6 +166,8 @@ export const WEBKIT_METHODS = [
   "notifications.list",
   "notifications.markAllRead",
   "notifications.markRead",
+  "notifications.delete",
+  "notifications.deleteAll",
   "crashReporting.config",
   "spaces.usage",
   "spaces.reach",

@@ -155,6 +155,8 @@ const ARGS: { [K in OpName]: OpArgs<K> } = {
   "notifications.list": {},
   "notifications.markAllRead": {},
   "notifications.markRead": { ids: ["n1"] },
+  "notifications.delete": { ids: ["n1"] },
+  "notifications.deleteAll": {},
   "crashReporting.config": {},
   "spaces.usage": { spaceId: "s1" },
   "spaces.reach": { spaceId: "s1" },
