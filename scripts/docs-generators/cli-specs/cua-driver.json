@@ -1052,7 +1052,7 @@
    ]
   },
   {
-   "abstract": "Check whether a newer cua-driver release is available.",
+   "abstract": "Check whether a newer cua-driver package is available.",
    "arguments": [],
    "discussion": "Read-only. Uses the same update-state payload as the check_for_update MCP tool.",
    "examples": [
@@ -1074,7 +1074,7 @@
     },
     {
      "default_value": false,
-     "help": "Skip the 1-hour on-disk cache and look up the latest release again.",
+     "help": "Skip the 1-hour on-disk cache and look up the latest package again.",
      "name": "no-cache",
      "short_name": null
     }
@@ -1084,16 +1084,26 @@
    "subcommands": []
   },
   {
-   "abstract": "Check for an update and print the rebuild instruction.",
+   "abstract": "Check the package registry for an update and optionally install it.",
    "arguments": [],
-   "discussion": "Installing release builds is disabled; update by pulling the repository and rebuilding.",
+   "discussion": "Without --apply, checks and prints install guidance. On Apple Silicon macOS, --apply installs the latest published package from the package registry; other platforms refuse and print the rebuild instruction.",
    "examples": [
     {
      "command": "cua-driver update",
-     "description": "Check and print the rebuild instruction"
+     "description": "Check the package registry and print the install command"
+    },
+    {
+     "command": "cua-driver update --apply",
+     "description": "Install the latest published package on Apple Silicon macOS"
     }
    ],
    "flags": [
+    {
+     "default_value": false,
+     "help": "Install the latest published package on Apple Silicon macOS.",
+     "name": "apply",
+     "short_name": null
+    },
     {
      "default_value": false,
      "help": "Emit the structured update-state payload.",
@@ -1109,7 +1119,7 @@
    "abstract": "Inspect or change the stable/nightly update channel.",
    "arguments": [],
    "default_subcommand": "status",
-   "discussion": "Selection is persistent and affects which releases are reported; rebuild from a repository checkout to switch binaries.",
+   "discussion": "Selection is persistent and affects which releases are reported; only stable builds are published in the package registry.",
    "examples": [
     {
      "command": "cua-driver channel",
@@ -2218,11 +2228,11 @@
   },
   {
    "code": 1,
-   "meaning": "Failure: the daemon is not running or is incompatible, a tool call returned an error, or the operation failed. `call` and direct tool invocations exit with the daemon's result code (1 on a tool error); `check-update` and `update` exit 1 when the release check itself fails."
+   "meaning": "Failure: the daemon is not running or is incompatible, a tool call returned an error, or the operation failed. `call` and direct tool invocations exit with the daemon's result code (1 on a tool error); `check-update` and `update` exit 1 when the release check itself fails, and `update --apply` exits nonzero when installation fails."
   },
   {
    "code": 2,
-   "meaning": "Invalid input: tool arguments that are not valid JSON, an unknown `mcp-config` client, or an `update` invocation with `--apply`, which is refused because installing release builds is disabled."
+   "meaning": "Invalid input: tool arguments that are not valid JSON, an unknown `mcp-config` client, or an `update --apply` refused on platforms other than Apple Silicon macOS."
   },
   {
    "code": 64,

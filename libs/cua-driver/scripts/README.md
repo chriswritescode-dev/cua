@@ -6,6 +6,8 @@ Install, uninstall, local-build, and VM sync helpers for cua-driver.
 | --- | --- |
 | `install.sh` / `install.ps1` | Build this checkout through `install-local.sh` / `install-local.ps1` and expose it as `cua-driver` |
 | `install-local.sh` / `install-local.ps1` | Build this checkout as the separate `cua-driver-local` product |
+| `publish-package.sh` | Build, sign and upload the macOS driver to the `tooling` packages (`--dry-run` skips the upload) |
+| `install-package.sh` | Install a published driver; the driver embeds it for `update --apply` |
 | `uninstall-local.sh` / `uninstall-local.ps1` | Remove only the source-built `cua-driver-local` product |
 | `uninstall.sh` / `uninstall.ps1` | Remove installed driver artifacts |
 | `_install-rust.sh` / `_install-local-rust.sh` | Build/install internals (no release downloads) |

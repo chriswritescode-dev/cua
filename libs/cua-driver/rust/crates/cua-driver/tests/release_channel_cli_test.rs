@@ -3,6 +3,14 @@
 
 use std::process::Command;
 
+#[cfg(target_os = "linux")]
+fn installed_package_version() -> &'static str {
+    match option_env!("CUA_DRIVER_PACKAGE_VERSION") {
+        Some(version) if !version.is_empty() => version,
+        _ => env!("CARGO_PKG_VERSION"),
+    }
+}
+
 fn run(home: &std::path::Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_cua-driver"))
         .args(args)
@@ -238,7 +246,7 @@ mod pacman {
                 "latest_version": "999.0.0",
                 "channel": "stable",
                 "last_checked_unix": now,
-                "checked_by_version": env!("CARGO_PKG_VERSION"),
+                "checked_by_version": installed_package_version(),
             })
             .to_string(),
         )
@@ -249,6 +257,8 @@ mod pacman {
         assert_eq!(state["update_available"], true);
         assert_eq!(state["cache_hit"], true);
         assert_eq!(state["latest_version"], "999.0.0");
+        assert_eq!(state["source"], "tooling_packages");
+        assert_eq!(state["current_version"], installed_package_version());
         assert!(state["error"].is_null());
         assert!(!root.path().join("fake-pacman-called").exists());
     }

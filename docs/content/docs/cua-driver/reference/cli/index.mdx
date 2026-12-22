@@ -71,8 +71,8 @@ Serve MCP and call tools from the shell; run the daemon; grant permissions and d
 | <span id="cua-driver-cursor-theme-uninstall"></span>[`cua-driver cursor-theme uninstall`](/cua-driver/reference/cli/serve-and-configure#cua-driver-cursor-theme-uninstall) | Remove a custom theme from the current user's theme store. |
 | <span id="cua-driver-cursor"></span>[`cua-driver cursor`](/cua-driver/reference/cli/serve-and-configure#cua-driver-cursor) | Configure a session's agent cursor from the command line. |
 | <span id="cua-driver-cursor-motion"></span>[`cua-driver cursor motion`](/cua-driver/reference/cli/serve-and-configure#cua-driver-cursor-motion) | Set the cursor's motion style, timing and effects. |
-| <span id="cua-driver-check-update"></span>[`cua-driver check-update`](/cua-driver/reference/cli/serve-and-configure#cua-driver-check-update) | Check whether a newer cua-driver release is available. |
-| <span id="cua-driver-update"></span>[`cua-driver update`](/cua-driver/reference/cli/serve-and-configure#cua-driver-update) | Check for an update and print the rebuild instruction. |
+| <span id="cua-driver-check-update"></span>[`cua-driver check-update`](/cua-driver/reference/cli/serve-and-configure#cua-driver-check-update) | Check whether a newer cua-driver package is available. |
+| <span id="cua-driver-update"></span>[`cua-driver update`](/cua-driver/reference/cli/serve-and-configure#cua-driver-update) | Check the package registry for an update and optionally install it. |
 | <span id="cua-driver-channel"></span>[`cua-driver channel`](/cua-driver/reference/cli/serve-and-configure#cua-driver-channel) | Inspect or change the stable/nightly update channel. |
 | <span id="cua-driver-channel-status"></span>[`cua-driver channel status`](/cua-driver/reference/cli/serve-and-configure#cua-driver-channel-status) | Show selected and current release channels. |
 | <span id="cua-driver-channel-set"></span>[`cua-driver channel set`](/cua-driver/reference/cli/serve-and-configure#cua-driver-channel-set) | Save stable or nightly as the update channel. |
@@ -115,6 +115,6 @@ The agent skill pack, signed extensions, perception and trajectory recording. [R
 | Code | Meaning |
 | --- | --- |
 | `0` | Success. |
-| `1` | Failure: the daemon is not running or is incompatible, a tool call returned an error, or the operation failed. `call` and direct tool invocations exit with the daemon's result code (1 on a tool error); `check-update` and `update` exit 1 when the release check itself fails. |
-| `2` | Invalid input: tool arguments that are not valid JSON, an unknown `mcp-config` client, or an `update` invocation with `--apply`, which is refused because installing release builds is disabled. |
+| `1` | Failure: the daemon is not running or is incompatible, a tool call returned an error, or the operation failed. `call` and direct tool invocations exit with the daemon's result code (1 on a tool error); `check-update` and `update` exit 1 when the release check itself fails, and `update --apply` exits nonzero when installation fails. |
+| `2` | Invalid input: tool arguments that are not valid JSON, an unknown `mcp-config` client, or an `update --apply` refused on platforms other than Apple Silicon macOS. |
 | `64` | Usage error: an unknown or missing subcommand or argument, or conflicting flags (for example `revoke` without exactly one of `--session` or `--all`, or an authorization flag passed to `mcp`). |

@@ -206,13 +206,16 @@ variable unset on a Mac someone is using.
 ```bash test="cli-shape" id="cua-driver-check-update"
 cua-driver check-update
 cua-driver update
+cua-driver update --apply
 ```
 
 `check-update` only checks (`--json` for scripts, `--no-cache` to skip the
-1-hour cache). `update` performs the same check and prints the rebuild
-instruction. Installing a release build over the running installation is
-disabled; to pick up a newer release, pull the repository and rebuild from its
-root:
+1-hour cache). `update` performs the same check and prints the install command.
+Both ask the package registry at `git.lab.cstech.dev` for the newest published
+version. On Apple Silicon macOS, `update --apply` downloads, verifies and
+installs the latest package and restarts the daemon. Other platforms refuse
+`--apply` and print the rebuild instruction. Rebuilding from a checkout still
+works:
 
 ```bash skip="host-install"
 git pull
@@ -222,20 +225,16 @@ libs/cua-driver/scripts/install-local.sh
 Then restart the daemon with your usual start command (`open -n -g -a
 CuaDriver --args serve`, `cua-driver autostart kick`, or `cua-driver serve`),
 keeping any mode flags. The same check is the `check_for_update` MCP tool.
-
-The check reads the version the installer would publish, and it does not spend
-GitHub's REST API quota for stable releases. When GitHub's API does answer with
-a rate limit (nightly lookups and fallbacks), the message says so and shows when
-the limit resets; set `GITHUB_TOKEN` or `GH_TOKEN` to use your own quota.
+Only stable builds are published; selecting nightly makes the check report an
+error.
 
 ```bash test="cli-shape" id="cua-driver-update-2"
 cua-driver check-update --json | jq -e '.update_available' > /dev/null &&
-  git pull &&
-  libs/cua-driver/scripts/install-local.sh
+  cua-driver update --apply
 ```
 
 `mcp`, `serve`, and `doctor` print a banner when a newer release exists, with
-the same rebuild instruction. Turn the check off for one run with
+the same install command. Turn the check off for one run with
 `CUA_DRIVER_RS_UPDATE_CHECK=false`, or always:
 
 ```bash test="cli-shape" id="cua-driver-config-set"
@@ -345,7 +344,9 @@ cua-driver channel set nightly
 ```
 
 `channel set` only saves which release stream the update check reports; it does
-not change the binary. Rebuild from a repository checkout to switch binaries.
+not change the binary. Only stable builds are published in the package
+registry. On Apple Silicon macOS, `cua-driver update --apply` installs the
+latest stable package; rebuilding from a repository checkout still works.
 
 ### Download from a mirror
 
@@ -373,8 +374,9 @@ irm https://cua.ai/driver/install.ps1 | iex
   </Tab>
 </Tabs>
 
-`cua-driver update --apply` runs the same installer, so keep the variable set
-for updates too.
+`cua-driver update --apply` on Apple Silicon macOS installs from the package
+registry and does not use this variable; rebuilding from a checkout uses the
+repository scripts.
 
 ## Personalize the cursor
 

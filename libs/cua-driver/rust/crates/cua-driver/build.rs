@@ -16,6 +16,7 @@
 
 fn main() {
     embed_git_sha();
+    println!("cargo:rerun-if-env-changed=CUA_DRIVER_PACKAGE_VERSION");
     println!("cargo:rerun-if-env-changed=CUA_DRIVER_REVIEW_EXTENSION_PUBLIC_KEY_BASE64");
     validate_review_trust_root_build();
 

@@ -117,8 +117,9 @@ pub enum Command {
         pretty: bool,
         doc_type: String,
     },
-    /// `cua-driver update [--json]` — check for a newer release and print the
-    /// rebuild instruction. Never installs; `--apply` is rejected.
+    /// `cua-driver update [--apply] [--json]` — check the package registry for
+    /// a newer release. With `--apply` on Apple Silicon macOS, install it from
+    /// the package registry; other platforms print the rebuild instruction.
     Update {
         apply: bool,
         json: bool,
@@ -481,15 +482,18 @@ pub fn parse_command() -> Command {
         println!("                                  CUA_VNC_USER and CUA_VNC_PASSWORD, never from the command line.");
         println!();
         println!("Updating cua-driver:");
-        println!("  cua-driver check-update         Ask GitHub whether a newer release is available. Read-only.");
+        println!("  cua-driver check-update         Ask the package registry whether a newer release is available. Read-only.");
         println!("                                  Default output is human-friendly text.");
         println!("    --json                        Emit a machine-readable JSON payload (same shape as the");
         println!("                                  check_for_update MCP tool). Hermes branches on update_available.");
-        println!("    --no-cache                    Skip the 1-hour on-disk cache and force a fresh GitHub round-trip.");
-        println!("  cua-driver update               Same check, plus how to rebuild from a repository checkout.");
+        println!("    --no-cache                    Skip the 1-hour on-disk cache and force a fresh package registry lookup.");
+        println!(
+            "  cua-driver update               Same check, plus how to install the newer package."
+        );
+        println!("    --apply                       Install the latest published package on Apple Silicon macOS.");
         println!("    --json                        Emit the structured check payload.");
         println!("  cua-driver channel status      Show the saved stable/nightly update channel.");
-        println!("  cua-driver channel set <name>  Save stable or nightly; rebuild from the repository to switch binaries.");
+        println!("  cua-driver channel set <name>  Save stable or nightly; only stable builds are published.");
         println!("    --json                        Emit machine-readable channel state.");
         println!();
         println!("autostart options (Windows-only today):");
@@ -1140,7 +1144,6 @@ const UNLISTED_OPTIONS: &[(&str, &str, bool)] = &[
     ("mcp", "--glide-ms", true),
     ("mcp", "--dwell-ms", true),
     ("mcp", "--idle-hide-ms", true),
-    ("update", "--apply", false),
 ];
 
 /// Reject any option the selected command does not take. The accepted set is
@@ -1954,15 +1957,16 @@ pub fn build_manifest() -> serde_json::Value {
                   { "name": "--type", "type": "string", "description": "Output type." }
               ] },
             { "name": "update",
-              "description": "Check GitHub for a newer release and print how to rebuild from the repository. Never installs.",
+              "description": "Check the package registry for a newer release; with --apply on Apple Silicon macOS, download and install it from the package registry.",
               "args": [
+                  { "name": "--apply", "type": "flag", "description": "Install the latest published package." },
                   { "name": "--json", "type": "flag", "description": "Emit the structured check payload." }
               ] },
             { "name": "check-update",
-              "description": "Read-only release-check verb (mirror of the check_for_update MCP tool).",
+              "description": "Read-only package registry release-check verb (mirror of the check_for_update MCP tool).",
               "args": [
                   { "name": "--json", "type": "flag", "description": "Emit the structured check payload." },
-                  { "name": "--no-cache", "type": "flag", "description": "Force a fresh GitHub round-trip." }
+                  { "name": "--no-cache", "type": "flag", "description": "Force a fresh package registry lookup." }
               ] },
             { "name": "channel",
               "description": "Inspect or persist the stable/nightly release channel.",
@@ -3133,13 +3137,14 @@ fn run_recording_render(args: &[String]) {
     }
 }
 
-/// `cua-driver update [--json]` — check for a newer release and print the
-/// rebuild instruction.
+/// `cua-driver update [--apply] [--json]` — check the package registry for a
+/// newer release and optionally install it on Apple Silicon macOS.
 ///
 /// Shares the release lookup with the startup banner via
 /// [`crate::version_check::check_update_state`] so both code paths agree on
-/// the source and tag filtering. Installing a release build is disabled, so
-/// `--apply` is rejected instead of downloading and running an installer.
+/// the source and version ordering. `--apply` performs a fresh check and runs
+/// the embedded package installer; other platforms refuse it with exit 2 and
+/// the rebuild instruction.
 pub fn run_update_cmd(apply: bool, json: bool) {
     if let Some(owner) = crate::updater::update_owner() {
         print_check_update_state(
@@ -3148,7 +3153,12 @@ pub fn run_update_cmd(apply: bool, json: bool) {
         );
         return;
     }
-    if apply {
+    if !apply {
+        let state = crate::version_check::check_update_state(false);
+        print_check_update_state(state, json);
+        return;
+    }
+    if !crate::updater::supports_package_install() {
         eprintln!("Installing cua-driver release builds is disabled.");
         eprintln!(
             "Update by pulling the repository and rebuilding from its root:\n  {}",
@@ -3156,8 +3166,44 @@ pub fn run_update_cmd(apply: bool, json: bool) {
         );
         process::exit(2);
     }
-    let state = crate::version_check::check_update_state(false);
-    print_check_update_state(state, json);
+    let state = crate::version_check::check_update_state(true);
+    if state.error.is_some() {
+        print_check_update_state(state, json);
+        process::exit(1);
+    }
+    if !state.update_available {
+        if json {
+            print_check_update_state(state, json);
+        } else {
+            println!(
+                "Already up to date ({}).",
+                state
+                    .latest_version
+                    .as_deref()
+                    .unwrap_or(&state.current_version)
+            );
+        }
+        return;
+    }
+    let Some(latest) = state.latest_version.clone() else {
+        process::exit(1);
+    };
+    if json {
+        print_check_update_state(state, json);
+    } else {
+        println!("Current: {}", state.current_version);
+        println!("Latest:  {latest}");
+        println!();
+        println!("Installing cua-driver {latest}…");
+    }
+    match crate::updater::install_package(&latest, json) {
+        Ok(status) if status.success() => {}
+        Ok(status) => process::exit(status.code().unwrap_or(1)),
+        Err(error) => {
+            eprintln!("Failed to run installer: {error}");
+            process::exit(1);
+        }
+    }
 }
 
 /// `cua-driver permissions status|grant`.
@@ -3867,7 +3913,7 @@ fn run_permissions_grant() {
 ///
 /// Exit codes (mirror `brew outdated` / `npm outdated`):
 ///   * `0` — the check itself succeeded (regardless of `update_available`)
-///   * `1` — the check failed (network down, parse error, GitHub 5xx)
+///   * `1` — the check failed (network down, parse error, registry 5xx)
 ///
 /// We deliberately do NOT use a non-zero exit to mean "outdated" — that
 /// would conflict with every shell script's "non-zero means error"
@@ -3890,7 +3936,7 @@ fn print_check_update_state(state: crate::version_check::UpdateState, json: bool
                 println!("Latest:  {latest}");
                 if state.update_available {
                     println!();
-                    println!("Update available. Rebuild by pulling the repository and running:");
+                    println!("Update available. Install it with:");
                     println!(
                         "  {}",
                         state
@@ -3899,7 +3945,7 @@ fn print_check_update_state(state: crate::version_check::UpdateState, json: bool
                             .unwrap_or_else(crate::updater::rebuild_instruction)
                     );
                     if let Some(url) = &state.release_notes_url {
-                        println!("Release notes: {url}");
+                        println!("Package: {url}");
                     }
                 } else {
                     println!();
@@ -3952,8 +3998,7 @@ pub fn run_kwin_capture_cmd(subcommand: &str, override_portal_deny: bool) {
 }
 
 /// Inspect or persist the release channel. Selection only affects which
-/// releases are reported; replacement requires pulling the repository and
-/// rebuilding.
+/// releases are reported; it never installs by itself.
 pub fn run_channel_cmd(subcommand: &str, value: Option<&str>, json: bool) {
     if let Some(owner) = crate::updater::update_owner() {
         if json {
@@ -4226,8 +4271,8 @@ fn cli_docs_literal() -> serde_json::Value {
         "abstract": "Cross-platform computer-use automation driver.",
         "exit_codes": [
             {"code": 0, "meaning": "Success."},
-            {"code": 1, "meaning": "Failure: the daemon is not running or is incompatible, a tool call returned an error, or the operation failed. `call` and direct tool invocations exit with the daemon's result code (1 on a tool error); `check-update` and `update` exit 1 when the release check itself fails."},
-            {"code": 2, "meaning": "Invalid input: tool arguments that are not valid JSON, an unknown `mcp-config` client, or an `update` invocation with `--apply`, which is refused because installing release builds is disabled."},
+            {"code": 1, "meaning": "Failure: the daemon is not running or is incompatible, a tool call returned an error, or the operation failed. `call` and direct tool invocations exit with the daemon's result code (1 on a tool error); `check-update` and `update` exit 1 when the release check itself fails, and `update --apply` exits nonzero when installation fails."},
+            {"code": 2, "meaning": "Invalid input: tool arguments that are not valid JSON, an unknown `mcp-config` client, or an `update --apply` refused on platforms other than Apple Silicon macOS."},
             {"code": 64, "meaning": "Usage error: an unknown or missing subcommand or argument, or conflicting flags (for example `revoke` without exactly one of `--session` or `--all`, or an authorization flag passed to `mcp`)."}
         ],
         "commands": [
@@ -4466,23 +4511,24 @@ fn cli_docs_literal() -> serde_json::Value {
             },
             {
                 "name": "check-update",
-                "abstract": "Check whether a newer cua-driver release is available.",
+                "abstract": "Check whether a newer cua-driver package is available.",
                 "discussion": "Read-only. Uses the same update-state payload as the check_for_update MCP tool.",
                 "arguments": no_args,
                 "options": no_options,
                 "flags": [
                     {"name":"json","short_name":null,"help":"Emit a machine-readable JSON payload.","default_value":false},
-                    {"name":"no-cache","short_name":null,"help":"Skip the 1-hour on-disk cache and look up the latest release again.","default_value":false}
+                    {"name":"no-cache","short_name":null,"help":"Skip the 1-hour on-disk cache and look up the latest package again.","default_value":false}
                 ],
                 "subcommands": no_subcommands
             },
             {
                 "name": "update",
-                "abstract": "Check for an update and print the rebuild instruction.",
-                "discussion": "Installing release builds is disabled; update by pulling the repository and rebuilding.",
+                "abstract": "Check the package registry for an update and optionally install it.",
+                "discussion": "Without --apply, checks and prints install guidance. On Apple Silicon macOS, --apply installs the latest published package from the package registry; other platforms refuse and print the rebuild instruction.",
                 "arguments": no_args,
                 "options": no_options,
                 "flags": [
+                    {"name":"apply","short_name":null,"help":"Install the latest published package on Apple Silicon macOS.","default_value":false},
                     {"name":"json","short_name":null,"help":"Emit the structured update-state payload.","default_value":false}
                 ],
                 "subcommands": no_subcommands
@@ -4490,7 +4536,7 @@ fn cli_docs_literal() -> serde_json::Value {
             {
                 "name": "channel",
                 "abstract": "Inspect or change the stable/nightly update channel.",
-                "discussion": "Selection is persistent and affects which releases are reported; rebuild from a repository checkout to switch binaries.",
+                "discussion": "Selection is persistent and affects which releases are reported; only stable builds are published in the package registry.",
                 "arguments": no_args,
                 "options": no_options,
                 "flags": no_flags,
@@ -4720,7 +4766,8 @@ const CLI_EXAMPLES: &[(&str, &[(&str, &str)])] = &[
         ("cua-driver check-update --json --no-cache", "Check now, as JSON"),
     ]),
     ("update", &[
-        ("cua-driver update", "Check and print the rebuild instruction"),
+        ("cua-driver update", "Check the package registry and print the install command"),
+        ("cua-driver update --apply", "Install the latest published package on Apple Silicon macOS"),
     ]),
     ("channel", &[("cua-driver channel", "Show the selected release channel")]),
     ("channel status", &[("cua-driver channel status --json", "Show the channels as JSON")]),

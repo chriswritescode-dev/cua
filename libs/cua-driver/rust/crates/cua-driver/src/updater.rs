@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Cua AI, Inc.
 
-//! Repository-backed update guidance.
-//!
-//! Installing a release build over the running installation is disabled: the
-//! driver only ever reports that a newer release exists and tells the user to
-//! pull the repository and rebuild from source.
+pub(crate) const INSTALLER_SCRIPT: &str = include_str!("../../../../scripts/install-package.sh");
 
 /// Something other than Driver's own installer updates this executable, so
 /// Driver's update check, `update --apply` and channel commands refuse and
@@ -180,9 +176,104 @@ pub(crate) fn rebuild_instruction() -> String {
     }
 }
 
+pub(crate) const fn supports_package_install() -> bool {
+    cfg!(all(target_os = "macos", target_arch = "aarch64"))
+}
+
+pub(crate) fn install_package(
+    version: &str,
+    json: bool,
+) -> std::io::Result<std::process::ExitStatus> {
+    install_package_with_owner(version, json, update_owner())
+}
+
+fn install_package_with_owner(
+    version: &str,
+    json: bool,
+    owner: Option<UpdateOwner>,
+) -> std::io::Result<std::process::ExitStatus> {
+    if let Some(owner) = owner {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            owner.guidance(),
+        ));
+    }
+    if !supports_package_install() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "package installation is supported only on Apple Silicon macOS",
+        ));
+    }
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("bash")
+        .arg("-s")
+        .env("CUA_DRIVER_PACKAGE_VERSION", version)
+        .stdin(Stdio::piped())
+        .stdout(if json {
+            stderr_stdout()
+        } else {
+            Stdio::inherit()
+        })
+        .stderr(Stdio::inherit())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Err(error) = stdin.write_all(INSTALLER_SCRIPT.as_bytes()) {
+            let _ = child.wait();
+            return Err(error);
+        }
+    }
+    child.wait()
+}
+
+#[cfg(unix)]
+fn stderr_stdout() -> std::process::Stdio {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::process::Stdio;
+    let fd = unsafe { libc::dup(std::io::stderr().as_raw_fd()) };
+    if fd >= 0 {
+        unsafe { Stdio::from_raw_fd(fd) }
+    } else {
+        Stdio::inherit()
+    }
+}
+
+#[cfg(not(unix))]
+fn stderr_stdout() -> std::process::Stdio {
+    std::process::Stdio::inherit()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_installer_script_is_present_and_checks_the_signing_requirement() {
+        assert!(!INSTALLER_SCRIPT.is_empty());
+        assert!(INSTALLER_SCRIPT.contains(
+            "requirement='identifier \"com.trycua.driver.local\" and certificate leaf = H\"3815f5a0dc5cd4d67ee25b10525d03ebf63babda\"'"
+        ));
+        assert!(INSTALLER_SCRIPT.contains("codesign --verify --deep --strict -R=\"$requirement\""));
+    }
+
+    #[test]
+    fn managed_install_never_starts_the_installer() {
+        for (owner, guidance) in [
+            (UpdateOwner::Pacman, "sudo pacman -Syu"),
+            (
+                UpdateOwner::HostApp("Other".to_owned()),
+                "part of Other and updates with it",
+            ),
+            (
+                UpdateOwner::PythonPackage,
+                "python -m pip install --upgrade cua-driver",
+            ),
+        ] {
+            let error = install_package_with_owner("0.84.1", false, Some(owner)).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+            assert!(error.to_string().contains(guidance));
+        }
+    }
 
     #[test]
     fn only_a_helper_inside_an_app_is_owned_by_that_app() {

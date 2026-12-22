@@ -4,10 +4,10 @@
 //! Startup "new version available" banner.
 //!
 //! On the interactive entry points (`mcp`, `serve`, `doctor`) we resolve the
-//! latest release (see [`crate::release_source`]: the installer's own version
-//! pin first, GitHub's REST API only as a fallback), cache the answer on disk
-//! for an hour, and print a small two-line banner to **stderr** if a
-//! strictly-newer release exists and the user hasn't dismissed it.
+//! latest release from the package registry (see [`crate::release_source`]),
+//! cache the answer on disk for an hour, and print a small two-line banner to
+//! **stderr** if a strictly-newer release exists and the user hasn't dismissed
+//! it.
 //!
 //! Design constraints:
 //!
@@ -31,8 +31,9 @@
 //!   in `~/.cua-driver/config.json` (permanent), and an automatic skip when
 //!   `CARGO_PKG_VERSION` carries any pre-release suffix (source / dev
 //!   builds — there is no matching published release to recommend).
-//! - **Report, never install.** A newer release only produces a rebuild
-//!   instruction; installing over the running checkout is disabled.
+//! - **Report, never install by itself.** A newer release produces the
+//!   install command for the target; installation only happens when the user
+//!   runs `update --apply`.
 //! - **Skip in machine-readable contexts.** Only the long-running
 //!   entry points call [`maybe_announce_update`]. `--version`,
 //!   `list-tools`, `describe`, `call`, `dump-docs`, etc. are routinely
@@ -65,11 +66,25 @@ const CACHE_REFRESH_SECONDS: u64 = 60 * 60; // 1 hour
 /// again. Explicit `check-update` / `update` calls ignore this.
 const ERROR_BACKOFF_SECONDS: u64 = 5 * 60;
 
-/// Tag-name prefix used by the Rust-port releases on the trycua/cua repo.
-/// Releases tagged with anything else (e.g. the Swift port's
-/// `cua-driver-v*`) are filtered out so we never recommend the wrong binary.
-pub const RELEASE_TAG_PREFIX: &str = "cua-driver-rs-v";
-pub const NIGHTLY_RELEASE_TAG_PREFIX: &str = "nightly-cua-driver-rs-v";
+const UPDATE_SOURCE: &str = "tooling_packages";
+
+pub(crate) fn installed_version() -> &'static str {
+    match option_env!("CUA_DRIVER_PACKAGE_VERSION") {
+        Some(version) if !version.is_empty() => version,
+        _ => env!("CARGO_PKG_VERSION"),
+    }
+}
+
+pub(crate) fn install_command() -> String {
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    {
+        format!("{} update --apply", crate::bundle::cli_name())
+    }
+    #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+    {
+        crate::updater::rebuild_instruction()
+    }
+}
 
 // ── Public API ───────────────────────────────────────────────────────────
 
@@ -85,7 +100,7 @@ pub const NIGHTLY_RELEASE_TAG_PREFIX: &str = "nightly-cua-driver-rs-v";
 /// - `CUA_DRIVER_RS_UPDATE_CHECK` env var is set to a falsy value
 /// - The persisted config flag `update_check_enabled` is `false`
 /// - `CARGO_PKG_VERSION` has a pre-release suffix (source / dev build —
-///   nothing on GitHub will be "newer" in a meaningful way)
+///   nothing in the package registry will be "newer" in a meaningful way)
 pub fn maybe_announce_update() {
     if !is_enabled() {
         tracing::debug!(target: "cua_driver::version_check",
@@ -93,7 +108,7 @@ pub fn maybe_announce_update() {
         return;
     }
 
-    let current = env!("CARGO_PKG_VERSION").to_owned();
+    let current = installed_version().to_owned();
 
     let task = move || {
         run_check_and_announce(
@@ -130,7 +145,7 @@ pub struct UpdateState {
     /// the `error` field carries the human-readable reason.
     pub latest_version: Option<String>,
     pub update_available: bool,
-    /// Always `"github_releases"` today. A constant on the wire so future
+    /// Always `"tooling_packages"` today. A constant on the wire so future
     /// alternate sources (private registries, mirrors) can be slotted in
     /// without breaking existing consumers that key off this string.
     pub source: &'static str,
@@ -139,23 +154,15 @@ pub struct UpdateState {
     pub checked_at: String,
     /// `true` when the result came from the on-disk cache.
     pub cache_hit: bool,
-    /// How to rebuild from a repository checkout. `None` when already
-    /// up-to-date or the check failed.
+    /// How to install the update. `None` when already up-to-date or the check
+    /// failed.
     pub install_command: Option<String>,
-    /// URL of the release notes page on GitHub. `None` when already
+    /// URL of the package page in the package registry. `None` when already
     /// up-to-date or the check failed.
     pub release_notes_url: Option<String>,
     /// Human-readable reason an upstream check is unavailable or failed
     /// without a cache. `None` on success / cache fallback.
     pub error: Option<String>,
-}
-
-/// Build the canonical rebuild instruction for the current target.
-///
-/// Both the startup banner and the MCP tool use this string so they never
-/// disagree about how to pick up a newer release.
-fn rebuild_instruction() -> String {
-    crate::updater::rebuild_instruction()
 }
 
 /// Run a check and return a structured result.
@@ -176,7 +183,7 @@ pub(crate) fn check_update_state_with_owner(
     no_cache: bool,
     owner: Option<crate::updater::UpdateOwner>,
 ) -> UpdateState {
-    let current = env!("CARGO_PKG_VERSION").to_owned();
+    let current = installed_version().to_owned();
     let now = unix_now();
     let checked_at = iso8601(now);
 
@@ -188,7 +195,7 @@ pub(crate) fn check_update_state_with_owner(
             selected_channel: None,
             latest_version: None,
             update_available: false,
-            source: "github_releases",
+            source: UPDATE_SOURCE,
             checked_at,
             cache_hit: false,
             install_command: None,
@@ -205,7 +212,7 @@ pub(crate) fn check_update_state_with_owner(
                 selected_channel: None,
                 latest_version: None,
                 update_available: false,
-                source: "github_releases",
+                source: UPDATE_SOURCE,
                 checked_at,
                 cache_hit: false,
                 install_command: None,
@@ -259,11 +266,8 @@ pub(crate) fn check_update_state_with_owner(
     let (install_command, release_notes_url) = if update_available {
         let l = latest.as_deref().unwrap_or("");
         (
-            Some(rebuild_instruction()),
-            Some(format!(
-                "https://github.com/trycua/cua/releases/tag/{}{l}",
-                tag_prefix(selected_channel)
-            )),
+            Some(install_command()),
+            Some(format!("{}/{l}", crate::release_source::PACKAGE_URL)),
         )
     } else {
         (None, None)
@@ -275,7 +279,7 @@ pub(crate) fn check_update_state_with_owner(
         selected_channel: Some(selected_channel.as_str()),
         latest_version: latest,
         update_available,
-        source: "github_releases",
+        source: UPDATE_SOURCE,
         checked_at,
         cache_hit,
         install_command,
@@ -438,7 +442,7 @@ fn run_check_and_announce_with_owner<F, W>(
         return;
     }
 
-    let banner = format_banner(&latest, current, selected_channel);
+    let banner = format_banner(&latest, current);
     if let Err(e) = writer.write_all(banner.as_bytes()) {
         tracing::debug!(target: "cua_driver::version_check",
                         "failed to print banner: {e}");
@@ -448,18 +452,14 @@ fn run_check_and_announce_with_owner<F, W>(
 /// Format the two-line banner. Plain text, no ANSI colours — terminals
 /// without UTF-8 still see the `✨` byte sequence but the text is
 /// readable either way.
-fn format_banner(
-    latest: &str,
-    current: &str,
-    channel: crate::release_channel::ReleaseChannel,
-) -> String {
+fn format_banner(latest: &str, current: &str) -> String {
     format!(
         "\n\u{2728} A newer cua-driver release ({latest}) is available. You have {current}.\n   \
-         Update by pulling the repository and rebuilding:\n   \
-         {instruction}\n   \
-         Release notes: https://github.com/trycua/cua/releases/tag/{prefix}{latest}\n\n",
-        instruction = rebuild_instruction(),
-        prefix = tag_prefix(channel),
+         Update with:\n   \
+         {}\n   \
+         Package: {}/{latest}\n\n",
+        install_command(),
+        crate::release_source::PACKAGE_URL,
     )
 }
 
@@ -478,13 +478,9 @@ fn is_enabled() -> bool {
     if let Some(false) = read_config_flag() {
         return false;
     }
-    if is_prerelease(env!("CARGO_PKG_VERSION"))
+    !(is_prerelease(env!("CARGO_PKG_VERSION"))
         && crate::release_channel::ReleaseChannel::from_version(env!("CARGO_PKG_VERSION"))
-            != Some(crate::release_channel::ReleaseChannel::Nightly)
-    {
-        return false;
-    }
-    true
+            != Some(crate::release_channel::ReleaseChannel::Nightly))
 }
 
 /// Read the `update_check_enabled` flag out of the same JSON config file
@@ -519,20 +515,40 @@ pub(crate) fn is_prerelease(version: &str) -> bool {
 
 // ── Semver comparison ────────────────────────────────────────────────────
 
-/// True when `latest` is strictly newer than `current` under semver.
+pub(crate) fn parse_package_version(value: &str) -> Option<(semver::Version, u64)> {
+    let parts: Vec<&str> = value.split('.').collect();
+    if !matches!(parts.len(), 3 | 4) {
+        return None;
+    }
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return None;
+    }
+    let rebuild = match parts.get(3) {
+        Some(part) => part.parse::<u64>().ok()?,
+        None => 0,
+    };
+    let version = semver::Version::parse(&parts[..3].join(".")).ok()?;
+    Some((version, rebuild))
+}
+
+/// True when `latest` is strictly newer than `current` under package version
+/// ordering: `(X.Y.Z, N)` with a missing rebuild number treated as zero.
 ///
 /// Unparseable inputs return `false` so a broken release tag or
 /// `CARGO_PKG_VERSION` quirk can never produce a spurious "update
 /// available" banner. We'd rather miss a real update than nag the user
 /// about a phantom one.
 pub fn is_newer(latest: &str, current: &str) -> bool {
-    let Ok(l) = semver::Version::parse(latest) else {
+    let Some(latest) = parse_package_version(latest) else {
         return false;
     };
-    let Ok(c) = semver::Version::parse(current) else {
+    let Some(current) = parse_package_version(current) else {
         return false;
     };
-    l > c
+    latest > current
 }
 
 pub fn update_is_available(
@@ -659,104 +675,23 @@ fn migrate_legacy_cache() {
 
 // ── HTTP fetch (shared with the `update` subcommand) ─────────────────────
 
-/// Resolve the latest release for the saved channel.
+/// Resolve the latest package version for the saved channel.
 ///
-/// Delegates to [`crate::release_source::resolve_latest`]: for stable, the
-/// version pinned in the installer (the source `install.sh` itself uses),
-/// then the GitHub releases API (with `GH_TOKEN` / `GITHUB_TOKEN` when set),
-/// then the releases feed. Tags that don't start with the channel's prefix
-/// (Swift port, lume, SDK releases) and drafts are ignored; stable accepts
-/// only plain `x.y.z`.
-///
-/// Returns the bare version string (e.g. `"0.1.4"`) on success. The error
-/// distinguishes a GitHub API rate limit from a real network failure.
-pub fn fetch_latest_version() -> Result<String, crate::release_source::FetchError> {
-    let channel =
-        crate::release_channel::selected().map_err(crate::release_source::FetchError::Other)?;
+/// Delegates to [`crate::release_source::resolve_latest`]. Only stable builds
+/// are published in the package registry. Returns the bare version string
+/// (e.g. `"0.84.1.2"`) on success.
+pub fn fetch_latest_version() -> Result<String, String> {
+    let channel = crate::release_channel::selected()?;
     fetch_latest_version_for(channel)
 }
 
 pub fn fetch_latest_version_for(
     channel: crate::release_channel::ReleaseChannel,
-) -> Result<String, crate::release_source::FetchError> {
+) -> Result<String, String> {
     if let Some(owner) = crate::updater::update_owner() {
-        return Err(crate::release_source::FetchError::Other(owner.guidance()));
+        return Err(owner.guidance());
     }
-    crate::release_source::resolve_latest(
-        &crate::release_source::UreqClient::new(),
-        &crate::release_source::Endpoints::default(),
-        channel,
-        crate::release_source::token_from_env().as_deref(),
-    )
-}
-
-/// Pull the highest non-draft `cua-driver-rs-v*` tag out of the parsed
-/// releases response. Split out so unit tests can feed in canned JSON
-/// without hitting the network. Pre-release flag is intentionally
-/// ignored — see `fetch_latest_version` doc-comment.
-#[cfg(test)]
-pub(crate) fn pick_latest_release(
-    body: &serde_json::Value,
-    channel: crate::release_channel::ReleaseChannel,
-) -> Option<String> {
-    pick_latest_release_excluding(body, channel, &[])
-}
-
-/// [`pick_latest_release`] that also skips withdrawn versions (bare, e.g.
-/// `"0.28.3"`), as the installer does.
-pub(crate) fn pick_latest_release_excluding(
-    body: &serde_json::Value,
-    channel: crate::release_channel::ReleaseChannel,
-    withdrawn: &[String],
-) -> Option<String> {
-    let releases = body.as_array()?;
-    let mut versions: Vec<semver::Version> = releases
-        .iter()
-        .filter_map(|r| {
-            let tag = r.get("tag_name")?.as_str()?;
-            let bare = tag.strip_prefix(tag_prefix(channel))?;
-            if r.get("draft").and_then(|d| d.as_bool()).unwrap_or(false) {
-                return None;
-            }
-            let version = semver::Version::parse(bare).ok()?;
-            if withdrawn.iter().any(|w| w == bare) {
-                return None;
-            }
-            match channel {
-                crate::release_channel::ReleaseChannel::Stable
-                    if !version.pre.is_empty() || !version.build.is_empty() =>
-                {
-                    return None
-                }
-                crate::release_channel::ReleaseChannel::Nightly
-                    if !is_canonical_nightly(&version) =>
-                {
-                    return None
-                }
-                _ => {}
-            }
-            Some(version)
-        })
-        .collect();
-    versions.sort();
-    versions.last().map(|v| v.to_string())
-}
-
-pub(crate) fn tag_prefix(channel: crate::release_channel::ReleaseChannel) -> &'static str {
-    match channel {
-        crate::release_channel::ReleaseChannel::Stable => RELEASE_TAG_PREFIX,
-        crate::release_channel::ReleaseChannel::Nightly => NIGHTLY_RELEASE_TAG_PREFIX,
-    }
-}
-
-fn is_canonical_nightly(version: &semver::Version) -> bool {
-    let parts: Vec<&str> = version.pre.as_str().split('.').collect();
-    parts.len() == 3
-        && parts[0] == "nightly"
-        && parts[1].len() == 8
-        && parts[1].bytes().all(|byte| byte.is_ascii_digit())
-        && parts[2].parse::<u64>().map(|run| run > 0).unwrap_or(false)
-        && version.build.is_empty()
+    crate::release_source::resolve_latest(&crate::release_source::UreqClient::new(), channel)
 }
 
 // ── Time helpers ─────────────────────────────────────────────────────────
@@ -893,11 +828,27 @@ mod tests {
     }
 
     #[test]
+    fn is_newer_orders_package_rebuild_numbers() {
+        assert!(is_newer("0.84.1.1", "0.84.1"));
+        assert!(is_newer("0.84.1.10", "0.84.1.2"));
+        assert!(is_newer("0.85.0", "0.84.1.10"));
+        assert!(!is_newer("0.84.1", "0.84.1"));
+        assert!(!is_newer("0.84.1.2", "0.84.1.10"));
+        assert!(!is_newer("0.84.1.0", "0.84.1"));
+        assert!(!is_newer("0.84.1.10", "0.85.0"));
+    }
+
+    #[test]
     fn is_newer_returns_false_for_unparseable_input() {
         // Garbage in → false out. Better to miss a real update than nag
         // about a phantom one.
         assert!(!is_newer("not-a-version", "0.1.3"));
         assert!(!is_newer("0.1.4", "broken"));
+        assert!(!is_newer("v0.84.1", "0.84.1"));
+        assert!(!is_newer("0.84.1-beta", "0.84.1"));
+        assert!(!is_newer("0.84.1.2", "0.84.1-beta"));
+        assert!(!is_newer("0.84.1.x", "0.84.1"));
+        assert!(!is_newer("0.84", "0.83.9"));
     }
 
     // ── Pre-release detection ───────────────────────────────────────────
@@ -1129,6 +1080,18 @@ mod tests {
             "0.34.0",
             Stable
         ));
+        assert!(!cache_is_usable(
+            &seeded(now, 60, "0.84.1.2", Some("0.84.1.1")),
+            now,
+            "0.84.1.2",
+            Stable
+        ));
+        assert!(cache_is_usable(
+            &seeded(now, 60, "0.84.1.2", Some("0.84.1.1")),
+            now,
+            "0.84.1.1",
+            Stable
+        ));
         // Legacy cache with no build recorded.
         assert!(!cache_is_usable(
             &seeded(now, 60, "0.33.4", None),
@@ -1226,20 +1189,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn pick_latest_release_excluding_skips_withdrawn_versions() {
-        let body = serde_json::json!([
-            {"tag_name": "cua-driver-rs-v0.30.0", "draft": false},
-            {"tag_name": "cua-driver-rs-v0.29.0", "draft": false},
-        ]);
-        let latest = pick_latest_release_excluding(
-            &body,
-            crate::release_channel::ReleaseChannel::Stable,
-            &["0.30.0".to_owned()],
-        );
-        assert_eq!(latest.as_deref(), Some("0.29.0"));
-    }
-
     // ── Opt-out paths ───────────────────────────────────────────────────
 
     #[test]
@@ -1320,101 +1269,73 @@ mod tests {
 
     #[test]
     fn banner_contains_required_lines() {
-        let banner = format_banner(
-            "0.1.4",
-            "0.1.3",
-            crate::release_channel::ReleaseChannel::Stable,
-        );
-        // Headline.
+        let banner = format_banner("0.1.4", "0.1.3");
         assert!(
             banner.contains("A newer cua-driver release (0.1.4) is available"),
             "got: {banner:?}"
         );
         assert!(banner.contains("You have 0.1.3"), "got: {banner:?}");
-        // Rebuild instruction.
+        assert!(banner.contains("Update with:"), "got: {banner:?}");
+        assert!(banner.contains(&install_command()), "got: {banner:?}");
         assert!(
-            banner.contains("Update by pulling the repository and rebuilding:"),
-            "got: {banner:?}"
-        );
-        assert!(
-            banner.contains(&crate::updater::rebuild_instruction()),
-            "got: {banner:?}"
-        );
-        // Release notes URL uses the correct tag prefix.
-        assert!(
-            banner.contains("https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.1.4"),
+            banner.contains(&format!("{}/0.1.4", crate::release_source::PACKAGE_URL)),
             "got: {banner:?}",
         );
     }
 
-    // ── pick_latest_release ─────────────────────────────────────────────
-
     #[test]
-    fn pick_latest_release_filters_swift_port_tags() {
-        // Releases JSON contains both Swift-port tags and Rust-port tags;
-        // only the Rust-port (`cua-driver-rs-v*`) tags must be considered.
-        let body = serde_json::json!([
-            {"tag_name": "cua-driver-v0.9.0", "draft": false, "prerelease": false},
-            {"tag_name": "cua-driver-rs-v0.1.4", "draft": false, "prerelease": false},
-            {"tag_name": "cua-driver-rs-v0.1.3", "draft": false, "prerelease": false},
-            {"tag_name": "cua-driver-v9.9.9", "draft": false, "prerelease": false},
-        ]);
-        assert_eq!(
-            pick_latest_release(&body, crate::release_channel::ReleaseChannel::Stable).as_deref(),
-            Some("0.1.4")
-        );
-    }
-
-    #[test]
-    fn pick_latest_release_skips_drafts_but_accepts_prereleases() {
-        // Drafts are always skipped. Pre-releases are accepted — every
-        // cua-driver-rs release on `trycua/cua` is published as a
-        // pre-release while the project is pre-1.0, so filtering them
-        // out left the check finding zero candidates.
-        let body = serde_json::json!([
-            {"tag_name": "cua-driver-rs-v0.2.0", "draft": true,  "prerelease": false},
-            {"tag_name": "cua-driver-rs-v0.1.5", "draft": false, "prerelease": true},
-            {"tag_name": "cua-driver-rs-v0.1.4", "draft": false, "prerelease": false},
-        ]);
-        assert_eq!(
-            pick_latest_release(&body, crate::release_channel::ReleaseChannel::Stable).as_deref(),
-            Some("0.1.5")
-        );
-    }
-
-    #[test]
-    fn pick_latest_release_rejects_every_nightly_shape() {
-        let body = serde_json::json!([
+    fn state_reports_the_package_source_and_install_command() {
+        with_isolated_home(|_| {
+            let now = unix_now();
+            write_cache(&VersionCache {
+                last_checked_unix: Some(now),
+                last_checked_at: Some(iso8601(now)),
+                latest_version: Some("99.0.0".into()),
+                channel: Some("stable".into()),
+                checked_by_version: Some(installed_version().to_owned()),
+                last_error_unix: None,
+                dismissed_versions: vec![],
+            })
+            .unwrap();
+            let state = check_update_state_with_owner(false, None);
+            assert_eq!(state.source, "tooling_packages");
+            assert_eq!(state.current_version, installed_version());
+            assert!(state.update_available);
+            assert_eq!(
+                state.install_command.as_deref(),
+                Some(install_command().as_str())
+            );
+            let package_url = format!("{}/99.0.0", crate::release_source::PACKAGE_URL);
+            assert_eq!(
+                state.release_notes_url.as_deref(),
+                Some(package_url.as_str())
+            );
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             {
-                "tag_name": "nightly-cua-driver-rs-v0.2.1-nightly.20260812.42",
-                "draft": false,
-                "prerelease": true
-            },
-            {
-                "tag_name": "cua-driver-rs-v0.2.1-nightly.20260812.42",
-                "draft": false,
-                "prerelease": true
-            },
-            {"tag_name": "cua-driver-rs-v0.2.0", "draft": false, "prerelease": true},
-        ]);
-        assert_eq!(
-            pick_latest_release(&body, crate::release_channel::ReleaseChannel::Stable).as_deref(),
-            Some("0.2.0")
-        );
+                let expected = format!("{} update --apply", crate::bundle::cli_name());
+                assert_eq!(state.install_command.as_deref(), Some(expected.as_str()));
+            }
+        });
     }
 
     #[test]
-    fn nightly_discovery_rejects_stable_and_wrong_prefix_tags() {
-        let body = serde_json::json!([
-            {"tag_name": "cua-driver-rs-v9.9.9", "draft": false},
-            {"tag_name": "cua-driver-rs-v0.20.0-nightly.20260812.99", "draft": false},
-            {"tag_name": "nightly-cua-driver-rs-v0.20.0-nightly.20260812.42", "draft": false},
-            {"tag_name": "nightly-cua-driver-rs-v0.20.0-nightly.20260812.7", "draft": false}
-        ]);
-        assert_eq!(
-            pick_latest_release(&body, crate::release_channel::ReleaseChannel::Nightly).as_deref(),
-            Some("0.20.0-nightly.20260812.42")
-        );
+    fn nightly_selection_reports_that_only_stable_builds_are_published() {
+        with_isolated_home(|home| {
+            let state_dir = home.join(format!(".{}", crate::bundle::state_namespace()));
+            std::fs::create_dir_all(&state_dir).unwrap();
+            std::fs::write(
+                state_dir.join(crate::release_channel::FILE_NAME),
+                "nightly\n",
+            )
+            .unwrap();
+            let state = check_update_state_with_owner(true, None);
+            assert!(!state.update_available);
+            assert!(state.latest_version.is_none());
+            assert!(state
+                .error
+                .unwrap()
+                .contains("only stable builds are published"));
+        });
     }
 
     #[test]

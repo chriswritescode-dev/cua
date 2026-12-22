@@ -33,11 +33,12 @@ static DEF: std::sync::OnceLock<ToolDef> = std::sync::OnceLock::new();
 fn def() -> &'static ToolDef {
     DEF.get_or_init(|| ToolDef {
         name: "check_for_update".into(),
-        description: "Check the saved stable/nightly Cua Driver channel for a release on GitHub. \
-             Returns current and selected channels, current and latest versions, an `update_available` boolean, \
-             the repository rebuild instruction, and the release notes URL. Read-only — never \
-             installs. Pacman-owned Linux executables return package-manager guidance \
-             without checking GitHub. Mirror of `cua-driver check-update --json`."
+        description: "Check the saved stable/nightly Cua Driver channel for a release in the \
+             package registry at git.lab.cstech.dev. Returns current and selected channels, \
+             current and latest versions, an `update_available` boolean, the install command, \
+             and the package URL. Read-only — never installs. Pacman-owned Linux executables \
+             return package-manager guidance without checking the registry. Mirror of \
+             `cua-driver check-update --json`."
             .into(),
         input_schema: serde_json::json!({
             "type": "object",
@@ -47,7 +48,7 @@ fn def() -> &'static ToolDef {
         read_only: true,
         destructive: false,
         idempotent: true,
-        // The check hits GitHub over the network, so the response can
+        // The check hits the package registry over the network, so the response can
         // change between invocations even though the tool is read-only
         // from the caller's perspective.
         open_world: true,

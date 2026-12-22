@@ -22,7 +22,7 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 | [`set_config`](#set_config) | Update cua-driver-rs configuration. | macOS, Linux, Windows |
 | [`check_permissions`](#check_permissions) | Report TCC permission status and Secure Event Input state. | macOS, Linux, Windows |
 | [`health_report`](#health_report) | Single-call end-to-end driver diagnostics. | macOS, Linux, Windows |
-| [`check_for_update`](#check_for_update) | Check the saved stable/nightly Cua Driver channel for a release on GitHub. | macOS, Linux, Windows |
+| [`check_for_update`](#check_for_update) | Check the saved stable/nightly Cua Driver channel for a release in the package registry at git.lab.cstech.dev. | macOS, Linux, Windows |
 | [`install_extension`](#install_extension) | Preview or install one Driver-managed optional extension. | macOS, Linux, Windows |
 | [`get_guide`](#get_guide) | Read Cua Driver guidance on demand, taken from the guide bundled with this driver (no skill install needed). | macOS, Linux, Windows |
 
@@ -398,7 +398,7 @@ Effect: read-only, idempotent. Platforms: macOS, Linux, Windows.
 
 ### `check_for_update`
 
-Check the saved stable/nightly Cua Driver channel for a release on GitHub. Returns current and selected channels, current and latest versions, an `update_available` boolean, the repository rebuild instruction, and the release notes URL. Read-only: never installs. Pacman-owned Linux executables return package-manager guidance without checking GitHub. Mirror of `cua-driver check-update --json`.
+Check the saved stable/nightly Cua Driver channel for a release in the package registry at git.lab.cstech.dev. Returns current and selected channels, current and latest versions, an `update_available` boolean, the install command, and the package URL. Read-only: never installs. Pacman-owned Linux executables return package-manager guidance without checking the registry. Mirror of `cua-driver check-update --json`.
 
 Effect: read-only, idempotent. Platforms: macOS, Linux, Windows.
 

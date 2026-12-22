@@ -3349,7 +3349,7 @@
    "read_only": false
   },
   {
-   "description": "Check the saved stable/nightly Cua Driver channel for a release on GitHub. Returns current and selected channels, current and latest versions, an `update_available` boolean, the repository rebuild instruction, and the release notes URL. Read-only — never installs. Pacman-owned Linux executables return package-manager guidance without checking GitHub. Mirror of `cua-driver check-update --json`.",
+   "description": "Check the saved stable/nightly Cua Driver channel for a release in the package registry at git.lab.cstech.dev. Returns current and selected channels, current and latest versions, an `update_available` boolean, the install command, and the package URL. Read-only — never installs. Pacman-owned Linux executables return package-manager guidance without checking the registry. Mirror of `cua-driver check-update --json`.",
    "destructive": false,
    "idempotent": true,
    "input_schema": {

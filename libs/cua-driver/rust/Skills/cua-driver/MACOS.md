@@ -318,7 +318,9 @@ browser-profile consent, or any other app's prompts.
 
 ### Install or update
 
-Install or update only when the user asked for it or approved it.
+Install or update only when the user asked for it or approved it. On Apple
+Silicon macOS, `cua-driver update --apply` installs the latest published stable
+package. To build from a checkout instead:
 
 ```bash
 cua-driver check-update       # read-only; reports whether a newer release exists
