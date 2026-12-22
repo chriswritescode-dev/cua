@@ -86,7 +86,7 @@ most explicit choice.
 
 A normal uninstall preserves user configuration for a future reinstall; use
 `--purge` on Unix, or set `CUA_DRIVER_RS_UNINSTALL_PURGE=1` on Windows, to
-delete it.
+delete it and local history files from older versions.
 
 Keep source commits host-owned. Verification machines should sync from this
 checkout and return artifacts, not push code.

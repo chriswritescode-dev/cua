@@ -147,10 +147,10 @@ export const CLI_GROUPS: CliGroup[] = [
     ],
   },
   {
-    slug: 'skills-recording-and-history',
-    title: 'Skills, recording and history',
-    summary: 'The agent skill pack, signed extensions and the perception parser; trajectory recording; the Computer History preview',
-    commands: ['skills', 'extension', 'perception', 'recording', 'history'],
+    slug: 'skills-and-recording',
+    title: 'Skills and recording',
+    summary: 'The agent skill pack, signed extensions, perception and trajectory recording',
+    commands: ['skills', 'extension', 'perception', 'recording'],
   },
 ];
 
@@ -171,7 +171,7 @@ export const MCP_CATEGORIES: Array<McpCategory & { tools: string[] }> = [
     slug: 'window-state',
     title: 'Window state tools',
     summary: 'Screenshots, accessibility trees, verification and visual regions of a window',
-    tools: ['get_window_state', 'get_accessibility_tree', 'verify_state', 'parse_visual_regions'],
+    tools: ['get_window_state', 'verify_state', 'parse_visual_regions'],
   },
   {
     slug: 'screen',
@@ -201,7 +201,7 @@ export const MCP_CATEGORIES: Array<McpCategory & { tools: string[] }> = [
     slug: 'keyboard',
     title: 'Typing tools',
     summary: 'Type text into a field or window',
-    tools: ['type_text', 'type_text_chars'],
+    tools: ['type_text'],
   },
   {
     slug: 'keys-and-shortcuts',
@@ -226,7 +226,7 @@ export const MCP_CATEGORIES: Array<McpCategory & { tools: string[] }> = [
       'tool makes passes the same session, permission and approval checks as a direct call.',
       '',
       '`run_script` runs in a QuickJS sandbox with no filesystem, network, process, timers or environment.',
-      'Limits: `timeout_ms` (default 30 s, max 120 s), `max_calls` (default 100, max 500), a 32 MiB heap and',
+      'Limits: `timeout_ms` (default 600000 ms, max 86400000 ms), `max_calls` (default 100, max 500), a 32 MiB heap and',
       'a 64 KiB script. It is on by default. Whoever runs the driver turns it off with',
       '`CUA_DRIVER_DISABLE_RUN_SCRIPT=1` or `"disable_run_script": true` in `~/.cua-driver/config.json`',
       '(`CUA_DRIVER_EXPERIMENTAL_SCRIPT=0` and `"experimental_script": false` also work); `set_config` cannot',
@@ -261,8 +261,8 @@ export const MCP_CATEGORIES: Array<McpCategory & { tools: string[] }> = [
   {
     slug: 'recording',
     title: 'Recording tools',
-    summary: 'Record and replay trajectories',
-    tools: ['start_recording', 'stop_recording', 'get_recording_state', 'replay_trajectory', 'install_ffmpeg'],
+    summary: 'Record trajectories',
+    tools: ['start_recording', 'stop_recording', 'get_recording_state'],
   },
   {
     slug: 'maintenance',
@@ -295,7 +295,7 @@ export const MCP_PAGES: McpPage[] = [
   {
     slug: 'batch-recording-and-settings',
     title: 'Batch, recording and settings',
-    summary: 'Run several actions in one call, record and replay trajectories, and configuration and maintenance',
+    summary: 'Run several actions in one call, record trajectories and configure the driver',
     categories: ['batch', 'recording', 'maintenance'],
   },
 ];

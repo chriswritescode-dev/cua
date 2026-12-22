@@ -132,6 +132,12 @@ esac
 EOF
 chmod +x "$work/bin/cargo"
 
+cat >"$work/bin/rustup" <<'EOF'
+#!/bin/sh
+exit 0
+EOF
+chmod +x "$work/bin/rustup"
+
 # A cua-driver installer that logs its flags and installs cua-driver-local plus
 # the cua-driver symlink, as install-local does.
 cat >"$repo/libs/cua-driver/scripts/install.sh" <<'EOF'
@@ -216,9 +222,11 @@ absent() { [ ! -e "$1" ]; }
 
 inst -- --yes --no-onboarding --verbose --prefix "$work/p1"
 check "linux: exits 0" [ "$status" = 0 ]
-check "linux: installs cua under --prefix/bin" exists "$work/p1/bin/cua"
-check "linux: installs cua-spacesd next to cua" exists "$work/p1/bin/cua-spacesd"
+check "linux: installs cua-spaces under --prefix/bin" sh -c "[ -x '$work/p1/bin/cua-spaces' ] && [ ! -L '$work/p1/bin/cua-spaces' ]"
+check "linux: links cua -> cua-spaces under --prefix/bin" sh -c "[ -L '$work/p1/bin/cua' ] && [ \"\$(readlink '$work/p1/bin/cua')\" = cua-spaces ]"
+check "linux: installs cua-spacesd next to cua-spaces" exists "$work/p1/bin/cua-spacesd"
 check "installed cua runs" sh -c "'$work/p1/bin/cua' --version | grep -q 'cua 0.0.0-source'"
+check "installed cua-spaces runs" sh -c "'$work/p1/bin/cua-spaces' --version | grep -q 'cua 0.0.0-source'"
 check "linux: no app build" absent "$work/p1/Applications"
 check "builds both the CLI and cua-spacesd" sh -c "grep -q 'Building the cua CLI' '$work/out' && grep -q 'Building cua-spacesd' '$work/out'"
 check "--verbose shows the checkout" sh -c "grep -q 'checkout $repo' '$work/out'"
@@ -245,7 +253,57 @@ check "--no-modify-path: profile untouched, hint printed" sh -c "[ $status = 0 ]
 
 # CARGO_TARGET_DIR is honoured the way cargo honours it.
 inst CARGO_TARGET_DIR="$work/ctd" -- --yes --cli-only --prefix "$work/p5"
-check "CARGO_TARGET_DIR: binaries come from there" sh -c "[ $status = 0 ] && [ -x '$work/ctd/release/cua' ] && [ -x '$work/p5/bin/cua' ]"
+check "CARGO_TARGET_DIR: binaries come from there" sh -c "[ $status = 0 ] && [ -x '$work/ctd/release/cua' ] && [ -x '$work/p5/bin/cua' ] && [ -x '$work/p5/bin/cua-spaces' ]"
+
+mkdir -p "$work/keep1/bin"
+cat >"$work/keep1/bin/cua" <<'EOF'
+#!/bin/sh
+if [ "${1:-}" = --version ]; then echo "cua 1.2.3"; exit 0; fi
+echo "cloud $*" >>"$HOME/cloud.log"
+exit 0
+EOF
+chmod +x "$work/keep1/bin/cua"
+inst -- --yes --no-onboarding --only host --prefix "$work/keep1"
+check "existing cua 1.x is kept" sh -c "[ $status = 0 ] && '$work/keep1/bin/cua' --version | grep -qx 'cua 1.2.3' && grep -q 'kept $work/keep1/bin/cua' '$work/out'"
+check "cua-spaces is installed next to kept cua 1.x" sh -c "[ -x '$work/keep1/bin/cua-spaces' ] && [ ! -L '$work/keep1/bin/cua-spaces' ] && '$work/keep1/bin/cua-spaces' --version | grep -q 'cua 0.0.0-source'"
+check "later steps use cua-spaces when cua 1.x is kept" sh -c "grep -qx 'host setup' '$home/cua.log' && [ ! -e '$home/cloud.log' ]"
+
+v1_script="$work/version_is_v1.sh"
+sed -n '/^version_is_v1()/,/^}/p' "$installer" >"$v1_script"
+check "version_is_v1: 1.0.0-preview.1 is v1" "$sh_bin" -c ". '$v1_script'; version_is_v1 1.0.0-preview.1"
+check "version_is_v1: 0.31.28 is not v1" "$sh_bin" -c ". '$v1_script'; ! version_is_v1 0.31.28"
+
+mkdir -p "$work/mig/bin" "$work/mig/share/applications" "$work/mig-cfg/autostart"
+printf '\177ELF\002\001\001\000AI\002legacy-appimage-bytes' >"$work/mig/bin/cua-spaces"
+chmod +x "$work/mig/bin/cua-spaces"
+cat >"$work/mig/share/applications/cua-spaces.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Cua Spaces
+TryExec=$work/mig/bin/cua-spaces
+Exec="$work/mig/bin/cua-spaces" %U
+Icon=cua-spaces
+EOF
+cat >"$work/mig-cfg/autostart/cua-spaces.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Cua Spaces
+TryExec=$work/mig/bin/cua-spaces
+Exec=$work/mig/bin/cua-spaces --hidden
+Icon=cua-spaces
+EOF
+inst XDG_CONFIG_HOME="$work/mig-cfg" -- --yes --cli-only --prefix "$work/mig"
+check "legacy AppImage at cua-spaces is moved to cua-spaces-app" sh -c "[ $status = 0 ] && [ -f '$work/mig/bin/cua-spaces-app' ] && grep -qa 'legacy-appimage-bytes' '$work/mig/bin/cua-spaces-app'"
+check "cua-spaces CLI replaces the legacy AppImage" sh -c "'$work/mig/bin/cua-spaces' --version | grep -q 'cua 0.0.0-source'"
+check "migration updates desktop entry Exec= and TryExec=" sh -c "grep -qF 'Exec=\"$work/mig/bin/cua-spaces-app\" %U' '$work/mig/share/applications/cua-spaces.desktop' && grep -qF 'TryExec=$work/mig/bin/cua-spaces-app' '$work/mig/share/applications/cua-spaces.desktop'"
+check "migration updates autostart entry Exec= and TryExec=" sh -c "grep -qF 'Exec=$work/mig/bin/cua-spaces-app --hidden' '$work/mig-cfg/autostart/cua-spaces.desktop' && grep -qF 'TryExec=$work/mig/bin/cua-spaces-app' '$work/mig-cfg/autostart/cua-spaces.desktop'"
+
+mkdir -p "$work/mig2/bin"
+printf '\177ELF\002\001\001\000AI\002stale-appimage' >"$work/mig2/bin/cua-spaces"
+printf '#!/bin/sh\necho current-app\n' >"$work/mig2/bin/cua-spaces-app"
+chmod +x "$work/mig2/bin/cua-spaces" "$work/mig2/bin/cua-spaces-app"
+inst -- --yes --cli-only --prefix "$work/mig2"
+check "existing cua-spaces-app is kept and stale AppImage removed" sh -c "[ $status = 0 ] && '$work/mig2/bin/cua-spaces-app' | grep -qx 'current-app' && '$work/mig2/bin/cua-spaces' --version | grep -q 'cua 0.0.0-source'"
 
 # ------------------------------------------------------------ cua-driver
 
@@ -271,7 +329,7 @@ check "CUA_INSTALL_NONINTERACTIVE + --select host: runs 'cua host setup'" sh -c 
 check "--select host: the app's first-run choice decides how it provides Spaces" sh -c "! grep -q -- '--provide-spaces' '$home/cua.log'"
 
 inst -- --yes --only host --prefix "$work/h2"
-check "--only host: runs 'cua host setup', no app" sh -c "[ $status = 0 ] && grep -qx 'host setup' '$home/cua.log' && [ ! -e '$work/h2/bin/cua-spaces' ]"
+check "--only host: runs 'cua host setup', no app" sh -c "[ $status = 0 ] && grep -qx 'host setup' '$home/cua.log' && [ -x '$work/h2/bin/cua-spaces' ] && [ ! -e '$work/h2/bin/cua-spaces-app' ]"
 check "--only host: says the computer is added" has_out "This computer is added to your account."
 
 inst -- --yes --no-onboarding --only host --no-provide-spaces --prefix "$work/h3"
@@ -309,6 +367,13 @@ mkdir -p "$seed"
 cp "$repo/libs/cua/target/release/cua" "$seed/cua"
 inst PATH="$seed:$run_path" -- --pair K7QM-4XPB-2RHD
 check "--pair with Cua installed: uses it, builds nothing" sh -c "[ $status = 0 ] && grep -q 'already installed at $seed/cua' '$work/out' && grep -qx 'host setup --pair K7QM-4XPB-2RHD --no-desktop --provide-spaces' '$home/cua.log' && [ ! -e '$home/.local/bin/cua' ]"
+
+seed2="$work/seed2/bin"
+mkdir -p "$seed2"
+cp "$repo/libs/cua/target/release/cua" "$seed2/cua-spaces"
+cp "$repo/libs/cua/target/release/cua" "$seed2/cua"
+inst PATH="$seed2:$run_path" -- --pair K7QM-4XPB-2RHD
+check "--pair prefers cua-spaces over cua" sh -c "[ $status = 0 ] && grep -q 'already installed at $seed2/cua-spaces' '$work/out' && grep -qx 'host setup --pair K7QM-4XPB-2RHD --no-desktop --provide-spaces' '$home/cua.log'"
 
 # ------------------------------------------------------------ arguments
 
@@ -353,7 +418,7 @@ check "no VM runtime: installs QEMU and finishes" sh -c "[ $status = 0 ] && grep
 inst PATH="$work/bin:$work/qemu-r2:$work/host-bin" CUA_FAKE_QEMU_DIR="$work/qemu-r2" CUA_FAKE_RUNTIME_STATUS=1 -- --yes --no-onboarding --prefix "$work/r2"
 check "VM runtime setup fails: says how to fix it and exits 1" sh -c "[ $status = 1 ] && grep -q 'needs QEMU or Docker; install QEMU with: sudo .* install -y qemu' '$work/out' && [ -x '$work/r2/bin/cua' ]"
 inst PATH="$work/bin:$work/qemu-r3:$work/host-bin" -- --dry-run --no-onboarding --prefix "$work/r3"
-check "VM runtime missing, --dry-run: prints the setup only" sh -c "[ $status = 0 ] && grep -q 'dry-run. $work/r3/bin/cua runtime setup qemu' '$work/out' && [ ! -e '$work/r3' ]"
+check "VM runtime missing, --dry-run: prints the setup only" sh -c "[ $status = 0 ] && grep -q 'dry-run. $work/r3/bin/cua-spaces runtime setup qemu' '$work/out' && [ ! -e '$work/r3' ]"
 inst CUA_FAKE_DOCTOR_STATUS=1 -- --yes --no-onboarding --prefix "$work/r4"
 check "doctor-only failure finishes the installation" sh -c "[ $status = 1 ] && grep -q 'runtime doctor diagnostic' '$work/out' && grep -q '^Next:' '$work/out' && [ -x '$work/r4/bin/cua' ]"
 

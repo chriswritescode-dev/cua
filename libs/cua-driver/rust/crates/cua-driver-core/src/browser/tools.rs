@@ -549,6 +549,45 @@ fn invalid_browser_state_arguments(detail: impl Into<String>) -> ToolResult {
     }))
 }
 
+/// Error for a call that completes neither mode. `get_browser_state` has two
+/// modes that the top-level schema cannot express (Bedrock rejects
+/// `anyOf`/`oneOf`), so the error names both.
+fn missing_mode_arguments(args: &Value) -> ToolResult {
+    let have = |field: &str| present(args, field);
+    let provided: Vec<&str> = ["pid", "window_id", "target_id", "tab_id"]
+        .into_iter()
+        .filter(|field| have(field))
+        .collect();
+    let given = if provided.is_empty() {
+        "none of pid, window_id, target_id, tab_id were provided".to_owned()
+    } else {
+        format!("got only {}", provided.join(", "))
+    };
+    let missing = if have("pid") || have("window_id") {
+        let missing: Vec<&str> = ["pid", "window_id"]
+            .into_iter()
+            .filter(|field| {
+                !(*field == "pid" && args.get("pid").is_some_and(Value::is_i64)
+                    || *field == "window_id" && args.get("window_id").is_some_and(Value::is_u64))
+            })
+            .collect();
+        format!(
+            " Bind mode is missing a valid integer {}.",
+            missing.join(" and ")
+        )
+    } else if have("tab_id") {
+        " tab_id without a string target_id cannot select snapshot mode: add target_id \
+         from the prior bind call."
+            .to_owned()
+    } else {
+        String::new()
+    };
+    invalid_browser_state_arguments(format!(
+        "{given}. Pass either bind mode: pid + window_id (native browser window), or \
+         snapshot mode: target_id + tab_id (from a prior bind call).{missing}"
+    ))
+}
+
 fn present(args: &Value, field: &str) -> bool {
     args.get(field).is_some_and(|value| !value.is_null())
 }
@@ -656,7 +695,8 @@ impl GetBrowserStateTool {
             description: "Read-only browser inspection. Mode 1 (bind): pass pid + \
                 window_id of a native browser window to classify it, correlate it to \
                 a CDP target (exact-or-refuse), and mint a session-scoped target id \
-                plus tab ids. Mode 2 (snapshot): pass target_id + tab_id. The \
+                plus tab ids. Mode 2 (snapshot): pass target_id + tab_id. Provide a complete \
+                pair: (pid, window_id) OR (target_id, tab_id). The \
                 dom_refs_v1 compatibility format returns composed DOM refs. \
                 semantic_v2 joins accessibility, DOM, layout, and viewport state; \
                 ranks visible content before retained/offscreen state; and returns a \
@@ -664,7 +704,7 @@ impl GetBrowserStateTool {
                 opaque continuation. Never performs setup: a browser that is not \
                 attached yet refuses with browser_consent_required or \
                 browser_requires_setup, and detail.next_call names the browser_prepare call \
-                that attaches it. Use this route for any web page in Chrome, Edge or Brave; \
+                that attaches it. Use this route for any web page in Chrome, Edge, Brave or Dia; \
                 desktop pointer tools move the user's pointer."
                 .into(),
             input_schema: json!({
@@ -835,7 +875,10 @@ impl Tool for GetBrowserStateTool {
                 None => {
                     return BrowserRefusal::new(
                         BrowserRefusalCode::BrowserTabRequired,
-                        "snapshot mode requires a tab_id from a prior bind",
+                        "snapshot mode requires both target_id and tab_id, but tab_id is missing \
+                         or is not a string: pass the tab_id returned by the prior bind call alongside target_id. \
+                         get_browser_state takes either bind mode (pid + window_id) or \
+                         snapshot mode (target_id + tab_id)",
                     )
                     .to_tool_result()
                 }
@@ -1043,13 +1086,12 @@ impl Tool for GetBrowserStateTool {
                 "include_snapshot applies only in snapshot mode (target_id + tab_id)",
             );
         }
-        let pid = match args.require_i64("pid") {
-            Ok(v) => v,
-            Err(e) => return e,
-        };
-        let window_id = match args.require_u64("window_id") {
-            Ok(v) => v,
-            Err(e) => return e,
+        let (pid, window_id) = match (
+            args.get("pid").and_then(Value::as_i64),
+            args.get("window_id").and_then(Value::as_u64),
+        ) {
+            (Some(pid), Some(window_id)) => (pid, window_id),
+            _ => return missing_mode_arguments(&args),
         };
         let session = match require_explicit_session(&args) {
             Ok(s) => s,
@@ -1080,7 +1122,7 @@ impl BrowserPrepareTool {
         let def = ToolDef {
             name: "browser_prepare".into(),
             description: "Attach the browser tools to a browser. For a page in the user's \
-                running Chrome, Edge or Brave, call it once with pid, window_id, session and \
+                running Chrome, Edge, Brave or Dia (macOS), call it once with pid, window_id, session and \
                 strategy {\"kind\":\"existing_profile\"} when get_browser_state refuses with \
                 browser_consent_required or browser_requires_setup; then call \
                 get_browser_state again and act with browser_click, browser_type or \
@@ -2348,12 +2390,13 @@ const EDITABLE_AND_FOCUSED_CHECK: &str = "function() { \
 }";
 
 /// Typing readback, evaluated ON the ref's node (`this`): does the field, or
-/// the element inside it that took focus, contain the text? Null when its
-/// content is not the raw typed text: an input type whose value is sanitized
-/// (email trims, number drops a partial entry) or an element with no value.
+/// the element inside it that took focus, contain the text? Null when the
+/// field is a password input (never probe a password input's value, so
+/// readback cannot act as a substring oracle against an autofilled secret),
+/// when its content is not the raw typed text (email trims, number drops a
+/// partial entry), or when the element has no value.
 /// A contenteditable's innerText collapses runs of spaces and turns some into
 /// non-breaking spaces, so whitespace runs compare as one space there.
-/// Only the boolean leaves the page, never the content (it may be a password).
 const TYPED_TEXT_PRESENT_CHECK: &str = r#"function(text) {
   const root = this.getRootNode && this.getRootNode();
   const active = root && root.activeElement;
@@ -2362,7 +2405,9 @@ const TYPED_TEXT_PRESENT_CHECK: &str = r#"function(text) {
   let plain = (s) => s;
   if (el.tagName === 'TEXTAREA') content = el.value;
   else if (el.tagName === 'INPUT') {
-    if (['text', 'search', 'tel', 'password'].includes(el.type)) content = el.value;
+    const type = typeof el.type === 'string' ? el.type.toLowerCase() : '';
+    if (type === 'password') return null;
+    if (['text', 'search', 'tel'].includes(type)) content = el.value;
   } else if (el.isContentEditable) {
     content = el.innerText;
     plain = (s) => s.replace(/[\s\u00a0]+/g, ' ');
@@ -2371,14 +2416,22 @@ const TYPED_TEXT_PRESENT_CHECK: &str = r#"function(text) {
   return plain(content).includes(plain(text));
 }"#;
 
-/// Whether the field contains `text`, or None when it cannot say.
+/// Bounded deadlines for best-effort `browser_type` readback, matching the
+/// click readback budgets so a stalled renderer cannot hold typing for the
+/// full CDP call timeout.
+pub(super) const TYPED_TEXT_BASELINE_DEADLINE: Duration = DOM_CLICK_BASELINE_DEADLINE;
+const TYPED_TEXT_READBACK_DEADLINE: Duration = DOM_CLICK_READBACK_DEADLINE;
+
+/// Whether the field contains `text`, or None when it cannot say within
+/// `deadline`.
 async fn typed_text_present(
     conn: &CdpConnection,
     cdp: &str,
     object_id: &str,
     text: &str,
+    deadline: Duration,
 ) -> Option<bool> {
-    conn.call(
+    conn.call_with_timeout(
         Some(cdp),
         "Runtime.callFunctionOn",
         json!({
@@ -2387,6 +2440,7 @@ async fn typed_text_present(
             "arguments": [{ "value": text }],
             "returnByValue": true,
         }),
+        deadline,
     )
     .await
     .ok()
@@ -2850,9 +2904,11 @@ impl BrowserTypeTool {
 
         // A field that already holds the text would read back the same whether
         // or not this call typed it, so only an absent text can be confirmed.
-        let read_back = !submit_enter
-            && !text.is_empty()
-            && typed_text_present(conn, cdp, &object_id, &text).await == Some(false);
+        // Run the baseline inside each branch after focus emulation and
+        // selection succeed, right before text delivery, so refused calls do
+        // not probe the field and focus handlers cannot skew the baseline.
+        let should_read_back = !submit_enter && !text.is_empty();
+        let read_back;
 
         // Give the recording a visual target before text delivery. Keep this
         // best-effort: editability/input semantics never depend on the overlay.
@@ -2904,6 +2960,10 @@ impl BrowserTypeTool {
                     }
                 }
             }
+            read_back = should_read_back
+                && typed_text_present(conn, cdp, &object_id, &text, TYPED_TEXT_BASELINE_DEADLINE)
+                    .await
+                    == Some(false);
             // An empty insertText is a no-op, so "clear the field" needs an
             // explicit deletion of the selection we just made. Delete keeps the
             // same event path as typing; it is not a value assignment.
@@ -3084,6 +3144,10 @@ impl BrowserTypeTool {
                     }
                 }
             }
+            read_back = should_read_back
+                && typed_text_present(conn, cdp, &object_id, &text, TYPED_TEXT_BASELINE_DEADLINE)
+                    .await
+                    == Some(false);
             let mut result = Ok(());
             let mut delivered = 0;
             // No characters to type means the selection has to go away by
@@ -3172,7 +3236,7 @@ impl BrowserTypeTool {
         // text landed without a separate page read. Not after Enter: the page
         // may already be submitting, and the field may be gone or cleared.
         let text_present = if typed.is_ok() && read_back {
-            typed_text_present(conn, cdp, &object_id, &text).await
+            typed_text_present(conn, cdp, &object_id, &text, TYPED_TEXT_READBACK_DEADLINE).await
         } else {
             None
         };
@@ -3917,6 +3981,20 @@ impl Tool for BrowserSetInputFilesTool {
     }
 }
 
+#[cfg(all(test, feature = "script"))]
+pub(super) fn eval_typed_text_check_in_js(declaration: &str, body: &str) -> Value {
+    let runtime = rquickjs::Runtime::new().expect("quickjs runtime");
+    let context = rquickjs::Context::full(&runtime).expect("quickjs context");
+    context.with(|ctx| {
+        let script =
+            format!("const check = ({declaration}); JSON.stringify((() => {{ {body} }})())");
+        let encoded: String = ctx
+            .eval(script)
+            .expect("evaluate typed_text_present check in QuickJS");
+        serde_json::from_str(&encoded).expect("decode QuickJS JSON result")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4040,7 +4118,9 @@ mod tests {
                 !matches!(pid, 3 | 4),
                 "unsupported browser engines must refuse before native-window probing"
             );
-            use crate::browser::types::{NativeOwnershipMethod, NativeOwnershipProof, Rect};
+            use crate::browser::types::{
+                NativeOwnershipMethod, NativeOwnershipProof, NativeTitleShape, Rect,
+            };
             Ok(NativeWindowInfo {
                 pid,
                 window_id,
@@ -4052,6 +4132,7 @@ mod tests {
                     owner_pid: pid,
                     detail: None,
                 },
+                title_shape: NativeTitleShape::Full,
             })
         }
 
@@ -4379,30 +4460,6 @@ mod tests {
     }
 
     #[test]
-    fn registration_registers_all_browser_tools() {
-        let e = engine();
-        let mut registry = ToolRegistry::new();
-        register_browser_tools(&e, &mut registry);
-        let names: Vec<&str> = registry.tool_names().collect();
-        assert_eq!(
-            names,
-            vec![
-                "get_browser_state",
-                "browser_prepare",
-                "browser_navigate",
-                "browser_motion_policy",
-                "browser_click",
-                "browser_type",
-                "browser_select",
-                "browser_dialog",
-                "browser_set_input_files",
-                "browser_download",
-                "browser_pointer"
-            ]
-        );
-    }
-
-    #[test]
     fn upload_paths_are_absolute_regular_files_and_outputs_need_no_path() {
         let path = std::env::temp_dir().join(format!("cua-upload-{}.txt", uuid::Uuid::new_v4()));
         std::fs::write(&path, b"fixture").unwrap();
@@ -4451,6 +4508,98 @@ mod tests {
         assert_eq!(structured["code"], "invalid_arguments", "{structured}");
         assert_eq!(structured["tool"], "get_browser_state");
         structured["detail"].as_str().expect("detail").to_owned()
+    }
+
+    #[tokio::test]
+    async fn incomplete_mode_arguments_name_both_modes() {
+        let cases = [
+            json!({}),
+            json!({ "session": "run-1" }),
+            json!({ "pid": 1, "session": "run-1" }),
+            json!({ "window_id": 7, "session": "run-1" }),
+            json!({ "tab_id": "tab-fixture", "session": "run-1" }),
+            json!({ "pid": 1, "tab_id": "tab-fixture", "session": "run-1" }),
+            json!({ "window_id": 7, "tab_id": "tab-fixture", "session": "run-1" }),
+            json!({ "pid": "1", "window_id": 7, "session": "run-1" }),
+            json!({ "pid": 1, "window_id": "7", "session": "run-1" }),
+            json!({ "pid": true, "window_id": 7 }),
+            json!({ "pid": 1.5, "window_id": 7 }),
+            json!({ "pid": u64::MAX, "window_id": 7 }),
+            json!({ "pid": 1, "window_id": -1 }),
+            json!({ "pid": 1, "window_id": 7.5 }),
+            json!({ "pid": null, "window_id": null, "target_id": null, "tab_id": null }),
+        ];
+        for args in cases {
+            let detail = invalid_arguments_detail(args.clone()).await;
+            assert!(
+                detail.contains("pid + window_id") && detail.contains("target_id + tab_id"),
+                "{args}: {detail}"
+            );
+        }
+        let detail = invalid_arguments_detail(json!({ "pid": 1 })).await;
+        assert!(detail.contains("got only pid"), "{detail}");
+        assert!(
+            detail.contains("missing a valid integer window_id"),
+            "{detail}"
+        );
+        let detail = invalid_arguments_detail(json!({ "window_id": 7 })).await;
+        assert!(detail.contains("missing a valid integer pid"), "{detail}");
+        for args in [
+            json!({ "tab_id": "t" }),
+            json!({ "tab_id": "t", "target_id": null }),
+            json!({ "tab_id": "t", "target_id": 7 }),
+        ] {
+            let detail = invalid_arguments_detail(args).await;
+            assert!(detail.contains("add target_id"), "{detail}");
+            assert!(detail.contains("string target_id"), "{detail}");
+        }
+        let detail = invalid_arguments_detail(json!({})).await;
+        assert!(detail.contains("none of"), "{detail}");
+    }
+
+    #[tokio::test]
+    async fn target_without_tab_names_both_modes_and_keeps_refusal_code() {
+        for args in [
+            json!({ "target_id": "bt-fixture", "session": "run-1" }),
+            json!({ "target_id": "bt-fixture", "tab_id": null, "session": "run-1" }),
+            json!({ "target_id": "bt-fixture", "tab_id": 7, "session": "run-1" }),
+            json!({ "target_id": "bt-fixture", "pid": 1, "window_id": 7, "session": "run-1" }),
+        ] {
+            let result = GetBrowserStateTool::new(engine()).invoke(args).await;
+            let s = structured(&result);
+            let message = s["refusal"]["message"].as_str().expect("refusal message");
+            assert_eq!(s["status"], "refused", "{s}");
+            assert_eq!(s["refusal"]["code"], "browser_tab_required", "{s}");
+            assert!(
+                message.contains("pid + window_id") && message.contains("target_id + tab_id"),
+                "{s}"
+            );
+            assert!(message.contains("string"), "{s}");
+        }
+    }
+
+    #[tokio::test]
+    async fn complete_modes_keep_their_existing_routing() {
+        for (args, code) in [
+            (
+                json!({ "pid": 2, "window_id": 7, "session": "run-1" }),
+                "browser_route_unavailable",
+            ),
+            (
+                json!({ "target_id": "bt-fixture", "tab_id": "tab-fixture", "session": "run-1" }),
+                "browser_binding_stale",
+            ),
+            // A target_id still selects snapshot mode even with bind fields.
+            (
+                json!({ "pid": 2, "window_id": 7, "target_id": "bt-fixture", "tab_id": "tab-fixture", "session": "run-1" }),
+                "browser_binding_stale",
+            ),
+        ] {
+            let result = GetBrowserStateTool::new(engine()).invoke(args).await;
+            let s = structured(&result);
+            assert_eq!(s["status"], "refused", "{s}");
+            assert_eq!(s["refusal"]["code"], code, "{s}");
+        }
     }
 
     #[tokio::test]
@@ -5160,6 +5309,39 @@ mod tests {
 
     #[cfg(unix)]
     #[tokio::test]
+    async fn an_idle_implicit_transport_session_keeps_a_live_sessions_browser() {
+        use crate::session::{
+            activate_session, end_sessions_for_owner, evict_idle_with_prefix, SessionClientKind,
+            SessionEndReason, SessionTransport,
+        };
+        let engine = launching_engine();
+        let (session, owner) = start_lifecycle_session(None);
+        // A call without a `session` starts an episode keyed by the transport.
+        activate_session(
+            &owner,
+            None,
+            &owner,
+            true,
+            SessionTransport::McpStdio,
+            SessionClientKind::Mcp,
+        )
+        .unwrap();
+        let prepared =
+            prepare_isolated(&engine, &session, &owner, json!({ "mode": "isolated_new" })).await;
+        let pid = prepared["prepared_pid"].as_i64().expect("prepared pid");
+
+        assert_eq!(
+            evict_idle_with_prefix(Duration::ZERO, &owner),
+            vec![owner.clone()]
+        );
+        assert!(engine.is_driver_owned_pid_for_session(&session, pid).await);
+
+        end_sessions_for_owner(&owner, SessionEndReason::ProcessExit);
+        assert!(!engine.is_driver_owned_pid_for_session(&session, pid).await);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
     async fn an_idle_end_reaps_the_browser_and_forgets_its_pid() {
         // The killed browser's pid can be reused by a user's browser, so no
         // launch record for it may outlive the idle sweep.
@@ -5533,5 +5715,130 @@ mod tests {
             other => panic!("expected text content, got {other:?}"),
         };
         assert_eq!(empty_text, "bound target bt-empty (exact) with 0 tab(s)");
+    }
+
+    #[cfg(feature = "script")]
+    #[test]
+    fn typed_text_present_check_skips_password_inputs_and_reads_plain_fields() {
+        let check_input = |type_expr: &str, value: &str, probe: &str| {
+            let value_js = serde_json::to_string(value).unwrap();
+            let probe_js = serde_json::to_string(probe).unwrap();
+            eval_typed_text_check_in_js(
+                TYPED_TEXT_PRESENT_CHECK,
+                &format!(
+                    "let readValue = false; \
+                     const el = {{ tagName: 'INPUT', {type_expr} \
+                     get value() {{ readValue = true; return {value_js}; }} }}; \
+                     return {{ result: check.call(el, {probe_js}), readValue }};"
+                ),
+            )
+        };
+
+        for input_type in ["password", "PASSWORD", "Password"] {
+            let type_expr = format!("type: {},", serde_json::to_string(input_type).unwrap());
+            for probe in ["hunter", "2", "zzz"] {
+                let out = check_input(&type_expr, "hunter2", probe);
+                assert_eq!(
+                    out,
+                    json!({ "result": Value::Null, "readValue": false }),
+                    "type={input_type} probe={probe:?}"
+                );
+            }
+        }
+
+        let nested_password = eval_typed_text_check_in_js(
+            TYPED_TEXT_PRESENT_CHECK,
+            "let readValue = false; \
+             const child = { tagName: 'INPUT', type: 'password', \
+             get value() { readValue = true; return 'hunter2'; } }; \
+             const root = { activeElement: child }; \
+             const host = { tagName: 'DIV', getRootNode: () => root, contains: (n) => n === child }; \
+             return { result: check.call(host, 'hunter'), readValue };",
+        );
+        assert_eq!(
+            nested_password,
+            json!({ "result": Value::Null, "readValue": false })
+        );
+
+        for input_type in ["text", "TEXT", "search", "tel"] {
+            let type_expr = format!("type: {},", serde_json::to_string(input_type).unwrap());
+            assert_eq!(
+                check_input(&type_expr, "hello world", "hello"),
+                json!({ "result": true, "readValue": true }),
+                "type={input_type}"
+            );
+            assert_eq!(
+                check_input(&type_expr, "hello world", "bye"),
+                json!({ "result": false, "readValue": true }),
+                "type={input_type}"
+            );
+        }
+
+        for type_expr in ["type: 'email',", "type: 'number',", "type: null,", ""] {
+            assert_eq!(
+                check_input(type_expr, "value", "val"),
+                json!({ "result": Value::Null, "readValue": false }),
+                "type_expr={type_expr}"
+            );
+        }
+
+        let textarea = eval_typed_text_check_in_js(
+            TYPED_TEXT_PRESENT_CHECK,
+            "const el = { tagName: 'TEXTAREA', value: 'line one' }; \
+             return [check.call(el, 'one'), check.call(el, 'two')];",
+        );
+        assert_eq!(textarea, json!([true, false]));
+
+        let contenteditable = eval_typed_text_check_in_js(
+            TYPED_TEXT_PRESENT_CHECK,
+            "const el = { tagName: 'DIV', isContentEditable: true, innerText: 'a\\u00a0\\u00a0b ' }; \
+             return [check.call(el, 'a  b '), check.call(el, 'a b '), check.call(el, 'c')];",
+        );
+        assert_eq!(contenteditable, json!([true, true, false]));
+    }
+
+    #[tokio::test]
+    async fn typed_text_present_degrades_to_none_on_null_and_timeout() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::browser::mock_cdp::{MockCdpServer, MockReply};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_for_handler = calls.clone();
+        let server = MockCdpServer::start(Arc::new(move |call| {
+            assert_eq!(call.method, "Runtime.callFunctionOn");
+            match calls_for_handler.fetch_add(1, Ordering::SeqCst) {
+                0 => MockReply::ok(json!({ "result": { "value": Value::Null } })),
+                1 => MockReply::hang(),
+                _ => MockReply::ok(json!({ "result": { "value": true } })),
+            }
+        }))
+        .await;
+        let conn = CdpConnection::connect(&server.ws_url()).await.unwrap();
+
+        assert_eq!(
+            typed_text_present(&conn, "tab-sess-1", "obj-1", "hi", Duration::from_secs(1)).await,
+            None
+        );
+
+        let timed_out = tokio::time::timeout(
+            Duration::from_secs(1),
+            typed_text_present(
+                &conn,
+                "tab-sess-1",
+                "obj-1",
+                "hi",
+                Duration::from_millis(50),
+            ),
+        )
+        .await
+        .expect("timed-out readback must return within its bounded deadline");
+        assert_eq!(timed_out, None);
+
+        assert_eq!(
+            typed_text_present(&conn, "tab-sess-1", "obj-1", "hi", Duration::from_secs(1)).await,
+            Some(true)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
     }
 }

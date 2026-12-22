@@ -154,18 +154,6 @@ def test_no_test_skips_the_self_test(tmp_path: Path, flags: str, env: dict[str, 
     assert "Done. Ask Claude Code" in result.stdout
 
 
-def test_flags_are_parsed_and_documented() -> None:
-    source = INSTALLER.read_text(encoding="utf-8")
-    assert "--no-connect) NO_CONNECT=1; shift ;;" in source
-    assert "--no-test) NO_TEST=1; shift ;;" in source
-    header = source.split("set -euo pipefail", 1)[0]
-    for needle in ("--no-connect", "--no-test", "CUA_DRIVER_NO_CONNECT=1", "CUA_DRIVER_NO_TEST=1"):
-        assert needle in header
-    wrapper = (SCRIPTS / "install.sh").read_text(encoding="utf-8").split("set -euo pipefail", 1)[0]
-    for needle in ("--no-connect", "--no-test", "CUA_DRIVER_NO_CONNECT=1", "CUA_DRIVER_NO_TEST=1"):
-        assert needle in wrapper
-
-
 def test_permission_guide_needs_a_macos_terminal_outside_ci() -> None:
     block = _post_install_block()
     guard = next(
@@ -197,4 +185,3 @@ def test_windows_installer_connects_and_tests_with_guards_and_no_permission_step
 def test_post_install_hints_lead_with_connect() -> None:
     hints = (SCRIPTS / "post-install-hints.txt").read_text(encoding="utf-8")
     assert hints.index("{{BINARY}} connect") < hints.index("permissions grant")
-    assert "mcp-config --client <name>" in hints

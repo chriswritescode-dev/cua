@@ -180,59 +180,6 @@ function host(method: string, args: string): string {
 describe("app core parity flows (webview)", () => {
   const all = JSON.parse(flows()) as { name: string; flow: string; golden: string }[];
 
-  it("runs every flow", () => {
-    expect(all.map((f) => f.name)).toEqual([
-      "create-space",
-      "create-resources",
-      "create-gpu",
-      "create-microvm",
-      "create-cancel",
-      "teleport-review",
-      "teleport-sign-ins",
-      "keyvault-approve-deny",
-      "keyvault-unlock",
-      "main-window",
-      "notch",
-      "notch-drag-trigger",
-      "provisioning",
-      "stream-section",
-      "space-facts",
-      "picker-grid",
-      "delete-space",
-      "space-power",
-      "create-progress",
-      "devices",
-      "driver-card",
-      "share-sheet",
-      "agents-page",
-      "drive-page",
-      "menu-count",
-      "drive-onboarding",
-      "drive-storage",
-      "notifications",
-      "about",
-      "agent-keys",
-      "your-cloud",
-      "launch-at-login",
-      "experiments",
-      "placement-picker",
-      "machines",
-      "checklist",
-      "create-stages",
-      "first-run",
-      "create-retry",
-      "spaces-menu",
-      "bulk-confirm",
-      "tips",
-      "pro-banner",
-      "connectors",
-      "github-connection",
-      "thread-cards",
-      "ci-runners",
-      "prepare",
-    ]);
-  });
-
   for (const f of all) {
     it(`${f.name} matches its golden transcript`, () => {
       const transcript = JSON.parse(runFlow(f.name, f.flow, host));

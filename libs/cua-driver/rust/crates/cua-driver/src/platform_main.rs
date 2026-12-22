@@ -50,7 +50,7 @@ impl PlatformMainHooks for Platform {
         // `launch_app` makes its LaunchServices call from a copy of this
         // executable started with only the launch environment, so launched
         // apps never inherit the driver's own variables (#9299). It must run
-        // before anything else reads configuration or starts telemetry.
+        // before anything else reads configuration.
         if let Some(code) = platform_macos::apps::launch_helper::run_launch_helper_if_requested() {
             return Some(code);
         }

@@ -56,13 +56,6 @@ while [[ $# -gt 0 ]]; do
         FORWARDED_ARGS+=("$1"); shift; continue
     fi
     case "$1" in
-        --experimental-rust) shift ;;
-        --backend=rust)      shift ;;
-        --backend=swift)     shift ;;
-        --backend=*)
-            printf 'error: unknown backend %q; supported: rust\n' "${1#*=}" >&2
-            exit 2
-            ;;
         --channel | --channel=* | --require-signature | --no-modify-path)
             printf 'error: %s is a release-installer flag; builds come from the checkout now\n' "${1%%=*}" >&2
             printf 'Use --require-stable-signing for a signed macOS app, and install-local.sh for the rest.\n' >&2
@@ -71,12 +64,22 @@ while [[ $# -gt 0 ]]; do
         --no-connect) NO_CONNECT=1; shift ;;
         --no-test) NO_TEST=1; shift ;;
         --bin-dir)
-            [[ -n "${2:-}" ]] || { printf 'error: --bin-dir requires a value\n' >&2; exit 2; }
+            if [[ -z "${2:-}" || "${2:0:1}" == "-" ]]; then
+                printf 'error: --bin-dir requires a value\n' >&2
+                exit 2
+            fi
             BIN_DIR="$2"; FORWARDED_ARGS+=("$1" "$2"); shift 2 ;;
         --bin-dir=*)
-            BIN_DIR="${1#*=}"; FORWARDED_ARGS+=("$1"); shift ;;
+            BIN_DIR="${1#*=}"
+            if [[ -z "$BIN_DIR" ]]; then
+                printf 'error: --bin-dir requires a value\n' >&2
+                exit 2
+            fi
+            FORWARDED_ARGS+=("$1"); shift ;;
+        --autostart|--require-stable-signing|--help|-h)
+            FORWARDED_ARGS+=("$1"); shift ;;
         --)                  PASSTHROUGH=1; shift ;;
-        *)                   FORWARDED_ARGS+=("$1"); shift ;;
+        *)                   printf 'error: unknown option: %s\n' "$1" >&2; exit 2 ;;
     esac
 done
 

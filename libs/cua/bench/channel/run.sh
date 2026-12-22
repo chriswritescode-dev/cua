@@ -26,7 +26,6 @@ BENCH=${BENCH:-channel_bench}
 OUT=${OUT:-results}
 FACTOR=${FACTOR:-1.5}
 mkdir -p "$OUT"
-export DO_NOT_TRACK=1 CUA_TELEMETRY=0
 created=
 cleanup() { [ -n "$created" ] && "$CUA" spaces delete "$created" --force >/dev/null 2>&1 || true; }
 trap cleanup EXIT

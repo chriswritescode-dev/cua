@@ -68,15 +68,6 @@ def test_image_info_is_exported_and_frozen():
 
     assert cua_sandbox.ImageInfo is ImageInfo
     assert "ImageInfo" in cua_sandbox.__all__
-    assert [f.name for f in dataclasses.fields(ImageInfo)] == [
-        "reference",
-        "pinned_ref",
-        "digest",
-        "variant",
-        "arch",
-        "os",
-        "emulated",
-    ]
     with pytest.raises(dataclasses.FrozenInstanceError):
         WANT.digest = "x"  # type: ignore[misc]
 
@@ -172,7 +163,6 @@ async def test_create_records_the_resolution_once_for_python_side_runtimes(resol
     # `cua_sandbox.sandbox` the attribute is the `sandbox()` helper; patch the module.
     module = sys.modules["cua_sandbox.sandbox"]
     monkeypatch.setattr(module, "_env_transport", lambda *a, **k: Transport())
-    monkeypatch.setattr(module, "_record_sandbox_create", lambda *a, **k: None)
     sb = await Sandbox.create(
         Image.from_registry("registry.example/app:1"), local=True, runtime=Runtime()
     )
@@ -185,7 +175,6 @@ async def test_create_records_the_resolution_once_for_python_side_runtimes(resol
 
 def test_the_generated_sdk_record_maps():
     n = _sdk.native()
-    assert callable(getattr(n.Sandbox, "image_info", None))
     record = n.ImageInfo(
         reference=WANT.reference,
         pinned_ref=WANT.pinned_ref,

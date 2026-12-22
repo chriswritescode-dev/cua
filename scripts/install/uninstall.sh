@@ -65,7 +65,7 @@ MARKER="# Added by the cua installer"
 # Settings and local state inside the cua home, removed unless --keep-data.
 # Spaces and their data (sandboxes, vmm, images, volume/data, the Keyvault,
 # trajectories, spaces.json) are not on this list: only --delete-spaces removes them.
-DISPOSABLE="cache cache.json cua.sock keyvault.sock x.sock daemon.json daemon.starting fleet-gc.lock config config.toml env-tokens.json do_target.json host_consented host spacesd telemetry skills bin runtimes spaces-install-mode volume/cache"
+DISPOSABLE="cache cache.json cua.sock keyvault.sock x.sock daemon.json daemon.starting fleet-gc.lock config config.toml env-tokens.json do_target.json host_consented host spacesd skills bin runtimes spaces-install-mode volume/cache"
 # The sign-in goes with the uninstall even with --keep-data.
 SESSION_FILES="credentials.json spaces-session.json spaces-credentials.json"
 
@@ -240,7 +240,7 @@ run() {
     fi
 }
 
-# run_cua LABEL SECONDS ARGS...: the cua CLI, bounded, without usage telemetry.
+# run_cua LABEL SECONDS ARGS...: the cua CLI, bounded.
 run_cua() {
     label="$1"
     secs="$2"
@@ -250,7 +250,7 @@ run_cua() {
         return 0
     fi
     info "$label"
-    if ! bounded "$secs" env CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" "$@"; then
+    if ! bounded "$secs" "$cua_bin" "$@"; then
         warn "'cua $*' did not finish; continuing"
     fi
 }
@@ -275,17 +275,75 @@ detect_platform() {
 
 # ---------------------------------------------------------------- what is here
 
-# is_cua_cli FILE: the file is a cua CLI that Cua put there: a link into the
-# Cua Spaces app, or a program whose `--version` says `cua X.Y.Z`. A script
-# with the same name (a pip install) is left alone.
-is_cua_cli() {
+# is_appimage FILE: succeeds when FILE carries the type-2 AppImage magic
+# bytes ("AI\x02") at offset 8.
+is_appimage() {
+    [ -f "$1" ] && [ -r "$1" ] && has od || return 1
+    case "$(od -An -N11 -tx1 "$1" 2>/dev/null | tr -d ' \t\r\n')" in
+    ????????????????414902) return 0 ;;
+    *) return 1 ;;
+    esac
+}
+
+# is_linux_gui_binary FILE: succeeds when FILE is a Cua Spaces Linux GUI
+# binary (an AppImage or an Electron executable), not the CLI.
+is_linux_gui_binary() {
+    [ "$os" = linux ] || return 1
+    is_appimage "$1" && return 0
     if [ -L "$1" ]; then
         case "$(readlink "$1" 2>/dev/null || true)" in
-        *"Cua Spaces.app"* | *"/Cua Spaces/"*) return 0 ;;
+        *"/Cua Spaces/cua-spaces" | *"/Cua Spaces/cua-spaces-app") return 0 ;;
         esac
     fi
+    return 1
+}
+
+# is_linux_app_bin FILE: on Linux, `cua-spaces-app` is always the AppImage,
+# while a legacy `cua-spaces` path is treated as an AppImage only when it
+# carries the type-2 AppImage magic bytes (so unrelated files, broken symlinks
+# and the `cua-spaces` CLI are never executed or deleted as an AppImage).
+is_linux_app_bin() {
+    case "${1##*/}" in
+    cua-spaces-app) return 0 ;;
+    cua-spaces) is_appimage "$1" ;;
+    *) return 1 ;;
+    esac
+}
+
+# is_spaces_cua_link FILE: succeeds when FILE is a symlink pointing to the
+# Cua Spaces CLI (excluding Linux Electron GUI executables). Matches dangling
+# symlinks as well so stale links are still cleaned up.
+is_spaces_cua_link() {
+    [ -L "$1" ] || return 1
+    case "$(readlink "$1" 2>/dev/null || true)" in
+    *"/Cua Spaces/cua-spaces" | *"/Cua Spaces/cua-spaces-app") return 1 ;;
+    *"Cua Spaces.app"* | *"/Cua Spaces/"*) return 0 ;;
+    cua-spaces | */cua-spaces) [ "${1##*/}" = cua ] ;;
+    *) return 1 ;;
+    esac
+}
+
+# is_cua_cli FILE: the file is a Cua Spaces CLI that Cua put there: a link into
+# the Cua Spaces app or to cua-spaces (excluding the Linux Electron GUI binary),
+# or a program whose `--version` says `cua X.Y.Z` (restricted to `0.x` when the
+# basename is `cua` so standalone `cua 1.0+` binaries are preserved). A script
+# with the same name (a pip install) or a Linux AppImage is left alone.
+is_cua_cli() {
+    is_spaces_cua_link "$1" && return 0
+    if [ -L "$1" ]; then
+        case "$(readlink "$1" 2>/dev/null || true)" in
+        *"/Cua Spaces/cua-spaces" | *"/Cua Spaces/cua-spaces-app") return 1 ;;
+        esac
+    fi
+    is_appimage "$1" && return 1
     [ -f "$1" ] && [ -x "$1" ] || return 1
     version="$(bounded 10 "$1" --version 2>/dev/null | head -n 1 || true)"
+    if [ "${1##*/}" = cua ]; then
+        case "$version" in
+        "cua "0.[0-9]*.[0-9]*) return 0 ;;
+        *) return 1 ;;
+        esac
+    fi
     case "$version" in
     "cua "[0-9]*.[0-9]*.[0-9]*) return 0 ;;
     *) return 1 ;;
@@ -307,8 +365,9 @@ is_cua_app() {
 
 cli_candidates() {
     {
-        [ -z "$prefix" ] || printf '%s\n' "$prefix/bin/cua"
-        printf '%s\n' "$HOME/.local/bin/cua" "$sysroot/usr/local/bin/cua"
+        [ -z "$prefix" ] || printf '%s\n' "$prefix/bin/cua" "$prefix/bin/cua-spaces"
+        printf '%s\n' "$HOME/.local/bin/cua" "$HOME/.local/bin/cua-spaces" \
+            "$sysroot/usr/local/bin/cua" "$sysroot/usr/local/bin/cua-spaces"
     } | awk '!seen[$0]++'
 }
 
@@ -322,8 +381,9 @@ app_candidates() {
         ;;
     linux)
         {
-            [ -z "$prefix" ] || printf '%s\n' "$prefix/bin/cua-spaces"
-            printf '%s\n' "$HOME/.local/bin/cua-spaces" "$sysroot/usr/local/bin/cua-spaces"
+            [ -z "$prefix" ] || printf '%s\n' "$prefix/bin/cua-spaces-app" "$prefix/bin/cua-spaces"
+            printf '%s\n' "$HOME/.local/bin/cua-spaces-app" "$sysroot/usr/local/bin/cua-spaces-app" \
+                "$HOME/.local/bin/cua-spaces" "$sysroot/usr/local/bin/cua-spaces"
         } | awk '!seen[$0]++'
         ;;
     esac
@@ -334,20 +394,40 @@ deb_installed() {
         dpkg-query -W -f='${Status}' cua-spaces 2>/dev/null | grep -q 'install ok installed'
 }
 
-# find_cua: the cua CLI to run the removal steps with.
+# find_cua: the Cua Spaces CLI to run the removal steps with. Never picks a
+# standalone `cua 1.0+` binary (outside Cua Spaces.app / cua-spaces links).
 find_cua() {
     cua_bin=""
-    for candidate in "$(command -v cua 2>/dev/null || true)" "$HOME/.local/bin/cua" "$sysroot/usr/local/bin/cua" \
+    for candidate in "$(command -v cua-spaces 2>/dev/null || true)" "$HOME/.local/bin/cua-spaces" "$sysroot/usr/local/bin/cua-spaces" \
+        "$(command -v cua 2>/dev/null || true)" "$HOME/.local/bin/cua" "$sysroot/usr/local/bin/cua" \
         "$sysroot/Applications/Cua Spaces.app/Contents/MacOS/cua" "$HOME/Applications/Cua Spaces.app/Contents/MacOS/cua" \
-        "$sysroot/opt/Cua Spaces/resources/native/cua" "${prefix:+$prefix/bin/cua}" "${prefix:+$prefix/Applications/Cua Spaces.app/Contents/MacOS/cua}"; do
-        [ -n "$candidate" ] && [ -x "$candidate" ] || continue
+        "$sysroot/opt/Cua Spaces/resources/native/cua" "${prefix:+$prefix/bin/cua-spaces}" "${prefix:+$prefix/bin/cua}" \
+        "${prefix:+$prefix/Applications/Cua Spaces.app/Contents/MacOS/cua}"; do
+        [ -n "$candidate" ] && [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+        is_linux_gui_binary "$candidate" && continue
         version="$(bounded 10 "$candidate" --version 2>/dev/null | head -n 1 || true)"
-        case "$version" in
-        "cua "[0-9]*.[0-9]*.[0-9]*)
-            cua_bin="$candidate"
-            return 0
-            ;;
-        esac
+        is_standalone_cua=0
+        if [ "${candidate##*/}" = cua ]; then
+            case "$candidate" in
+            *"Cua Spaces.app"* | *"/Cua Spaces/"*) ;;
+            *) is_spaces_cua_link "$candidate" || is_standalone_cua=1 ;;
+            esac
+        fi
+        if [ "$is_standalone_cua" = 1 ]; then
+            case "$version" in
+            "cua "0.[0-9]*.[0-9]*)
+                cua_bin="$candidate"
+                return 0
+                ;;
+            esac
+        else
+            case "$version" in
+            "cua "[0-9]*.[0-9]*.[0-9]*)
+                cua_bin="$candidate"
+                return 0
+                ;;
+            esac
+        fi
     done
     return 0
 }
@@ -417,7 +497,7 @@ add_found() {
 survey() {
     while IFS= read -r app; do
         [ -n "$app" ] || continue
-        if { [ -e "$app" ] || [ -L "$app" ]; } && { [ "$os" != darwin ] || is_cua_app "$app"; }; then
+        if { [ -e "$app" ] || [ -L "$app" ]; } && { { [ "$os" = darwin ] && is_cua_app "$app"; } || { [ "$os" = linux ] && is_linux_app_bin "$app"; }; }; then
             add_found "Cua Spaces app: $app"
         fi
     done <<EOF
@@ -471,7 +551,7 @@ EOF
 # local_spaces: "ID STATUS" for each local Space.
 local_spaces() {
     [ -n "$cua_bin" ] || return 0
-    bounded 30 env CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" sandbox ls --local --no-size 2>/dev/null |
+    bounded 30 "$cua_bin" sandbox ls --local --no-size 2>/dev/null |
         awk 'NR > 1 && $1 != "" && $1 != "No" && $1 != "ID" { print $1, $2 }' || true
 }
 
@@ -492,7 +572,7 @@ stop_spaces() {
             say "[dry-run] cua spaces stop $id"
         else
             info "stopping $id (its disk is kept)"
-            bounded 90 env CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" spaces stop "$id" >/dev/null 2>&1 ||
+            bounded 90 "$cua_bin" spaces stop "$id" >/dev/null 2>&1 ||
                 warn "could not stop $id; it may still be running"
         fi
     done <<EOF
@@ -510,7 +590,7 @@ delete_spaces_now() {
             say "[dry-run] cua sandbox rm $id --force"
         else
             info "deleting Space $id"
-            bounded 120 env CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" sandbox rm "$id" --force >/dev/null 2>&1 ||
+            bounded 120 "$cua_bin" sandbox rm "$id" --force >/dev/null 2>&1 ||
                 warn "could not delete $id"
         fi
     done <<EOF
@@ -526,8 +606,8 @@ app_patterns() {
     case "$os" in
     darwin) printf '%s\n' 'Cua Spaces\.app/Contents/MacOS/(CuaSpacesMac|Cua Spaces)( |$)' ;;
     linux)
-        printf '%s\n' "^$sysroot/opt/Cua Spaces/cua-spaces( |\$)"
-        printf '%s\n' '^/tmp/\.mount_[^/]*/cua-spaces( |$)'
+        printf '%s\n' "^$sysroot/opt/Cua Spaces/cua-spaces(-app)?( |\$)"
+        printf '%s\n' '^/tmp/\.mount_[^/]*/cua-spaces(-app)?( |$)'
         ;;
     esac
 }
@@ -586,7 +666,7 @@ remove_host_service() {
                 say "[dry-run] CUA_HOME=$h cua host remove --force --uninstalling"
             else
                 info "turning off hosting ($h)"
-                bounded 150 env CUA_HOME="$h" CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" host remove --force --uninstalling ||
+                bounded 150 env CUA_HOME="$h" "$cua_bin" host remove --force --uninstalling ||
                     warn "could not tell the relay this computer is gone; remove it from Machines in Cua Spaces"
             fi
         fi
@@ -685,7 +765,7 @@ EOF
 # in its help is the test.
 cua_scopes_agents_remove() {
     [ -n "$cua_bin" ] || return 1
-    bounded 20 env CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" agents remove --help >"$tmp/agents-remove-help" 2>/dev/null || return 1
+    bounded 20 "$cua_bin" agents remove --help >"$tmp/agents-remove-help" 2>/dev/null || return 1
     grep -e '--include-cua-driver' "$tmp/agents-remove-help" >/dev/null 2>&1
 }
 
@@ -721,7 +801,7 @@ remove_agent_integrations() {
     if [ "$dry_run" = 1 ]; then
         say "[dry-run] cua $* --dry-run:"
         planned=0
-        bounded 60 env CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" "$@" --dry-run >"$tmp/agents-plan" 2>&1 || planned=$?
+        bounded 60 "$cua_bin" "$@" --dry-run >"$tmp/agents-plan" 2>&1 || planned=$?
         # Whatever it listed, even when one agent's config could not be read:
         # a real run removes the rows that did not fail.
         sed -e '/^Dry run:/d' -e 's/^/[dry-run] /' "$tmp/agents-plan"
@@ -740,7 +820,7 @@ stop_daemon() {
         if [ "$dry_run" = 1 ]; then
             say "[dry-run] CUA_HOME=$h cua daemon stop"
         else
-            bounded 30 env CUA_HOME="$h" CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" daemon stop >/dev/null 2>&1 || true
+            bounded 30 env CUA_HOME="$h" "$cua_bin" daemon stop >/dev/null 2>&1 || true
         fi
     done <<EOF
 $(cua_homes)
@@ -789,7 +869,7 @@ sign_out() {
             if [ "$dry_run" = 1 ]; then
                 say "[dry-run] CUA_ENV=staging cua auth logout"
             else
-                bounded 60 env CUA_ENV=staging CUA_TELEMETRY=0 DO_NOT_TRACK=1 "$cua_bin" auth logout >/dev/null 2>&1 || true
+                bounded 60 env CUA_ENV=staging "$cua_bin" auth logout >/dev/null 2>&1 || true
             fi
         fi
     fi
@@ -870,7 +950,9 @@ EOF
         fi
         while IFS= read -r app; do
             [ -n "$app" ] || continue
-            rm_path "$app"
+            if is_linux_app_bin "$app"; then
+                rm_path "$app"
+            fi
         done <<EOF
 $(app_candidates)
 EOF

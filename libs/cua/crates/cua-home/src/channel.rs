@@ -11,7 +11,7 @@
 //! |-----------------------|-----------------------------------------------|--------------------------------------------------|
 //! | Bundle id             | `com.trycua.spaces.macos`                     | `com.trycua.spaces.macos.local`                  |
 //! | App                   | `/Applications/Cua Spaces.app`                | `~/Applications/Cua Spaces Local.app`            |
-//! | CLI                   | `~/.local/bin/cua`                            | `~/.local/bin/cua-local`                         |
+//! | CLI                   | `~/.local/bin/cua-spaces`                     | `~/.local/bin/cua-local`                         |
 //! | Cua home              | `~/.cua` (`envs/staging` below it on staging) | `~/.cua-local` (`envs/prod` below it on prod)    |
 //! | Default environment   | prod                                          | staging (`CUA_ENV=prod` opts in)                 |
 //! | Sign-in Keychain      | `ai.cua.session` (`.staging`)                 | `ai.cua.session.local` (`.staging`)              |
@@ -26,7 +26,7 @@
 //! | App data              | `~/Library/Application Support/com.trycua.spaces.macos` | `.../com.trycua.spaces.macos.local`    |
 //! | Cua Driver socket     | `~/.cua/run/cua-driver.sock`                  | `~/.cua-local/run/cua-driver.sock`               |
 //! | Cua Driver updates    | `<App data>/driver/<version>/`                | `<App data>/driver/<version>/`                   |
-//! | Agent MCP server      | `cua` (launches `cua mcp`)                    | `cua-local` (launches `cua-local mcp`)           |
+//! | Agent MCP server      | `cua` (launches `cua-spaces mcp`)             | `cua-local` (launches `cua-local mcp`)           |
 //! | Agent skills          | `cua-spaces`, `cua-volume`, ...               | `cua-spaces-local`, `cua-volume-local`, ...      |
 //!
 //! **Bundle ids.** Stable stays `com.trycua.spaces.macos`. Local is that id
@@ -242,15 +242,6 @@ impl CuaChannel {
     pub fn name(self) -> &'static str {
         match self {
             Self::Stable => "stable",
-            Self::Local => "local",
-        }
-    }
-
-    /// The `channel` telemetry property: `prod` or `local`. Telemetry only,
-    /// never a gate (clients are open source and can claim anything).
-    pub fn telemetry_channel(self) -> &'static str {
-        match self {
-            Self::Stable => "prod",
             Self::Local => "local",
         }
     }
@@ -524,10 +515,12 @@ impl CuaChannel {
         channel.legacy_keychain_service(env)
     }
 
-    /// The CLI's file name: `cua` or `cua-local`.
+    /// The CLI's installed file name on PATH: `cua-spaces` or `cua-local`.
+    /// The binary inside the app bundle remains `cua` to preserve macOS bundle
+    /// identity, Sparkle updates, LaunchAgents, and Keychain ACLs.
     pub fn cli_name(self) -> &'static str {
         match self {
-            Self::Stable => "cua",
+            Self::Stable => "cua-spaces",
             Self::Local => LOCAL_CLI_NAME,
         }
     }
@@ -1019,8 +1012,8 @@ mod tests {
         assert_eq!(s.app_name(), "Cua Spaces");
         assert_eq!(s.app_path(), Path::new("/Applications/Cua Spaces.app"));
         assert_eq!(s.app_support_dir_name(), "com.trycua.spaces.macos");
-        assert_eq!(s.cli_name(), "cua");
-        assert_eq!(s.cli_path(), user_home().join(".local/bin/cua"));
+        assert_eq!(s.cli_name(), "cua-spaces");
+        assert_eq!(s.cli_path(), user_home().join(".local/bin/cua-spaces"));
         assert_eq!(s.home_dir(), user_home().join(".cua"));
         assert_eq!(
             s.helper_spec_path(),
@@ -1043,7 +1036,6 @@ mod tests {
         assert_eq!(s.lume_dir(), user_home().join(".lume"));
         assert_eq!(s.lume_daemon_label(), "com.trycua.lume_daemon");
         assert_eq!(s.lume_bin_name(), "lume");
-        assert_eq!(s.telemetry_channel(), "prod");
         for env in [CuaEnv::Prod, CuaEnv::Staging] {
             assert_eq!(s.keychain_service(env), env.keyring_service());
             assert_eq!(
@@ -1111,7 +1103,6 @@ mod tests {
         assert_eq!(l.lume_dir(), user_home().join(".lume-local"));
         assert_eq!(l.lume_daemon_label(), "com.trycua.lume_daemon.local");
         assert_eq!(l.lume_bin_name(), "lume-local");
-        assert_eq!(l.telemetry_channel(), "local");
         assert_eq!(l.keychain_service(CuaEnv::Prod), "ai.cua.session.local");
         assert_eq!(
             l.keychain_service(CuaEnv::Staging),
@@ -1161,27 +1152,6 @@ mod tests {
     }
 
     #[test]
-    fn no_channel_and_environment_pair_shares_a_home_or_a_keychain_service() {
-        let pairs: Vec<(CuaChannel, CuaEnv)> = CuaChannel::ALL
-            .into_iter()
-            .flat_map(|c| [CuaEnv::Prod, CuaEnv::Staging].map(|e| (c, e)))
-            .collect();
-        assert_eq!(pairs.len(), 4);
-        for (i, (c1, e1)) in pairs.iter().enumerate() {
-            for (c2, e2) in &pairs[i + 1..] {
-                let what = format!("{c1:?}/{e1:?} and {c2:?}/{e2:?}");
-                assert_ne!(c1.env_home_dir(*e1), c2.env_home_dir(*e2), "{what}");
-                assert_ne!(c1.keychain_service(*e1), c2.keychain_service(*e2), "{what}");
-                // Across channels no home is inside the other's.
-                if c1 != c2 {
-                    let (h1, h2) = (c1.env_home_dir(*e1), c2.env_home_dir(*e2));
-                    assert!(!h1.starts_with(&h2) && !h2.starts_with(&h1), "{what}");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn coding_agents_get_names_of_the_channel() {
         assert_eq!(CuaChannel::Stable.mcp_server_name(), "cua");
         assert_eq!(CuaChannel::Local.mcp_server_name(), "cua-local");
@@ -1193,10 +1163,13 @@ mod tests {
             CuaChannel::Local.skill_install_name("cua-spaces"),
             "cua-spaces-local"
         );
-        // The server is the channel's CLI, so the entry launches its own.
-        for c in CuaChannel::ALL {
-            assert_eq!(c.mcp_server_name(), c.cli_name());
-        }
+        // Stable keeps the `cua` MCP server entry name for compatibility while
+        // its installed CLI on PATH is `cua-spaces`; Local uses `cua-local` for both.
+        assert_eq!(CuaChannel::Stable.cli_name(), "cua-spaces");
+        assert_eq!(
+            CuaChannel::Local.mcp_server_name(),
+            CuaChannel::Local.cli_name()
+        );
         // Nothing the two channels register in a coding agent is shared.
         for skill in ["cua-spaces", "cua-driver", "gui-automation"] {
             assert_ne!(

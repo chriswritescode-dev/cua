@@ -7,9 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeHostBridge } from "../native/host";
 import { onboardingCopy } from "../model/onboarding";
 import { createFakeInstallerBridge } from "../native/installer";
-// The webview build has no Node types; tests run in Node.
-// @ts-expect-error node:fs is untyped here
-import { readFileSync } from "node:fs";
 import { fakeDrive, MOUNT_OFF, MOUNTED, NEEDS_APPROVAL } from "../test/fakeDrive";
 import {
   DRIVE_APPROVAL_POLL_MS,
@@ -768,36 +765,6 @@ describe("summarizeAgent", () => {
     });
     expect(summarizeAgent(report, "b").text).toBe("failed");
     expect(summarizeAgent(report, "c", "C")).toEqual({ text: "nothing to change", failed: [], line: "C: done" });
-  });
-});
-
-declare const process: { cwd(): string };
-const cwd = () => process.cwd();
-
-describe("onboarding helper text", () => {
-  it("the card notes wrap instead of being cut short", async () => {
-    const css = (readFileSync(`${cwd()}/src/styles/desktop.css`, "utf8") as string).replace(/\/\*[\s\S]*?\*\//g, "");
-    const rule = (selector: string) => {
-      const blocks = css.split("}").filter((b: string) =>
-        b
-          .split("{")[0]!
-          .split(",")
-          .some((sel: string) => sel.trim() === selector),
-      );
-      return blocks.map((b: string) => b.split("{")[1] ?? "").join("\n");
-    };
-    // The agent prompt reads in the notes' font, not monospace.
-    expect(rule(".st-prompt-text")).toContain("var(--dw-font)");
-    expect(rule(".st-prompt-text")).not.toContain("monospace");
-    for (const sel of [
-      ".dw .ob-page-card .st-note",
-      ".dw .ob-page-card .create-cloud-error",
-      ".dw .ob-page .host-setup-lede",
-    ]) {
-      expect(rule(sel), sel).toContain("white-space: normal");
-      expect(rule(sel), sel).not.toContain("nowrap");
-      expect(rule(sel), sel).not.toContain("text-overflow: ellipsis");
-    }
   });
 });
 

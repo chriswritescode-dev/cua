@@ -61,7 +61,7 @@ $DriverUrl = if ($env:CUA_UNINSTALL_DRIVER_URL) { $env:CUA_UNINSTALL_DRIVER_URL 
 # Spaces and their data (sandboxes, vmm, images, volume\data, the Keyvault,
 # trajectories, spaces.json) are not on this list: only -DeleteSpaces removes them.
 $DisposableNames = @('cache', 'cache.json', 'daemon.json', 'daemon.starting', 'fleet-gc.lock', 'config', 'config.toml',
-    'env-tokens.json', 'do_target.json', 'host_consented', 'host', 'spacesd', 'telemetry', 'skills', 'bin', 'runtimes',
+    'env-tokens.json', 'do_target.json', 'host_consented', 'host', 'spacesd', 'skills', 'bin', 'runtimes',
     'spaces-install-mode', 'volume\cache')
 # The sign-in goes with the uninstall even with -KeepData.
 $SessionFiles = @('credentials.json', 'spaces-session.json', 'spaces-credentials.json')
@@ -159,22 +159,42 @@ function Invoke-Bounded([string]$File, [string[]]$Arguments, [int]$Seconds) {
     }
 }
 
-# A cua.exe that Cua put there: `cua --version` says `cua X.Y.Z`.
+# A cua.exe / cua-spaces.exe that Cua put there: `--version` says `cua X.Y.Z`.
+# A standalone cua.exe 1.0+ is the separate Cua Cloud CLI and is left alone;
+# a symlink cua.exe -> cua-spaces.exe is Cua Spaces' link and is removed.
+function Test-CuaSpacesCuaLink([string]$Path) {
+    if ((Split-Path -Leaf $Path) -ine 'cua.exe') { return $false }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        $target = $item.LinkTarget
+        if (-not $target) { try { $target = @($item.Target)[0] } catch {} }
+        return ([bool]$target -and ((Split-Path -Leaf "$target") -ieq 'cua-spaces.exe'))
+    } catch { return $false }
+}
+
 function Test-CuaCli([string]$Path) {
+    if (Test-CuaSpacesCuaLink $Path) { return $true }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
     $result = Invoke-Bounded $Path @('--version') 10
-    return ($result.ExitCode -eq 0 -and $result.Output -match '^cua \d+\.\d+\.\d+')
+    if ($result.ExitCode -ne 0 -or "$($result.Output)" -notmatch '^cua (\d+\.\d+\.\d+\S*)') { return $false }
+    $version = $Matches[1]
+    if ((Split-Path -Leaf $Path) -ieq 'cua.exe') { return ($version -match '^0\.\d+\.\d+') }
+    return $true
 }
 
 function Get-CuaCliCandidates {
     $list = @()
-    if ($Prefix) { $list += (Join-Path $Prefix 'bin\cua.exe') }
-    $list += (Join-Path (Get-LocalAppData) 'Programs\cua\bin\cua.exe')
+    if ($Prefix) { $list += (Join-Path $Prefix 'bin\cua-spaces.exe'); $list += (Join-Path $Prefix 'bin\cua.exe') }
+    $bin = Join-Path (Get-LocalAppData) 'Programs\cua\bin'
+    $list += (Join-Path $bin 'cua-spaces.exe')
+    $list += (Join-Path $bin 'cua.exe')
     return @($list | Select-Object -Unique)
 }
 
 function Find-Cua {
     $candidates = @()
+    $onSpacesPath = Get-Command cua-spaces -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($onSpacesPath) { $candidates += $onSpacesPath.Source }
     $candidates += Get-CuaCliCandidates
     $onPath = Get-Command cua -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($onPath) { $candidates += $onPath.Source }
@@ -186,14 +206,15 @@ function Find-Cua {
     return $null
 }
 
-# Runs the cua CLI for a removal step (bounded, no usage telemetry).
+# Runs the cua CLI for a removal step (bounded).
 function Invoke-Cua([string]$Label, [int]$Seconds, [string[]]$Arguments, [hashtable]$Environment = @{}) {
     if ($DryRun) { Write-Host "[dry-run] cua $($Arguments -join ' ')"; return }
     Write-Info $Label
     $saved = @{}
-    $vars = @{ CUA_TELEMETRY = '0'; DO_NOT_TRACK = '1' }
-    foreach ($k in $Environment.Keys) { $vars[$k] = $Environment[$k] }
-    foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+    foreach ($k in $Environment.Keys) {
+        $saved[$k] = [Environment]::GetEnvironmentVariable($k)
+        [Environment]::SetEnvironmentVariable($k, $Environment[$k])
+    }
     try {
         $result = Invoke-Bounded $script:Cua $Arguments $Seconds
         if ($result.ExitCode -ne 0) { Write-Warn "'cua $($Arguments -join ' ')' did not finish; continuing" }
@@ -411,9 +432,9 @@ function Remove-CuaCli {
     }
 }
 
-# Takes a folder off the user PATH once it holds no cua.exe any more.
+# Takes a folder off the user PATH once it holds no cua CLI any more.
 function Remove-FromUserPath([string]$Dir) {
-    if (Test-Path -LiteralPath (Join-Path $Dir 'cua.exe')) { return }
+    if ((Test-Path -LiteralPath (Join-Path $Dir 'cua.exe')) -or (Test-Path -LiteralPath (Join-Path $Dir 'cua-spaces.exe'))) { return }
     $current = Get-UserPath
     if (-not $current) { return }
     $parts = @($current -split ';' | Where-Object { $_ })

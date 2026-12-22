@@ -70,6 +70,7 @@ Describe 'Invoke-CuaUninstall' {
         $script:Calls = New-Object System.Collections.Generic.List[string]
         $script:SpacesText = ''
         $script:OldCua = $false
+        $script:CuaVersion = 'cua 0.31.28 (test)'
         $script:PlanFails = $false
         $script:Credentials = @('cua-cli.run.cua.ai', 'cua-cli.device-key.run.cua.ai', 'vault-1.Cua Keyvault', 'git:https://github.com')
         $script:UserPath = "C:\Windows;$(Join-Path $script:Local 'Programs\cua\bin');C:\Tools"
@@ -77,8 +78,9 @@ Describe 'Invoke-CuaUninstall' {
         # What install.ps1 and the app leave behind.
         $script:Bin = Join-Path $script:Local 'Programs\cua\bin'
         New-Item -ItemType Directory -Force -Path $script:Bin | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:Bin 'cua-spaces.exe') -Value 'fake cua'
         Set-Content -LiteralPath (Join-Path $script:Bin 'cua.exe') -Value 'fake cua'
-        foreach ($rel in 'host\config.json', 'config.toml', 'credentials.json', 'cache\blob', 'telemetry\install_channel',
+        foreach ($rel in 'host\config.json', 'config.toml', 'credentials.json', 'cache\blob',
             'volume\cache\block', 'volume\data\notes.txt', 'sandboxes\studio\disk.img', 'vmm\state') {
             $path = Join-Path $script:CuaHome $rel
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
@@ -104,7 +106,7 @@ Describe 'Invoke-CuaUninstall' {
             $args1 = @($Arguments) -join ' '
             if ($args1 -eq '--version') {
                 if ((Test-Path -LiteralPath $File) -and ((Get-Content -Raw -LiteralPath $File) -match 'fake cua')) {
-                    return [pscustomobject]@{ ExitCode = 0; Output = "cua 1.2.3 (test)`n" }
+                    return [pscustomobject]@{ ExitCode = 0; Output = "$script:CuaVersion`n" }
                 }
                 return [pscustomobject]@{ ExitCode = 0; Output = "something else 9.9`n" }
             }
@@ -142,6 +144,7 @@ Describe 'Invoke-CuaUninstall' {
         $out | Should -Match '\[dry-run\]   would remove MCP server cua: ~/.claude.json'
         $out | Should -Match 'MCP server cua-driver: ~/.claude.json kept'
         Test-Path (Join-Path $script:Bin 'cua.exe') | Should -BeTrue
+        Test-Path (Join-Path $script:Bin 'cua-spaces.exe') | Should -BeTrue
         Test-Path (Join-Path $script:CuaHome 'config.toml') | Should -BeTrue
         Test-Path (Join-Path $script:Roaming 'Cua Spaces\settings.json') | Should -BeTrue
         $script:Calls | Should -Not -Contain 'app-uninstaller'
@@ -157,7 +160,8 @@ Describe 'Invoke-CuaUninstall' {
         $script:SpacesText = "ID            STATUS   LOCATION  KIND       RUNTIME  EXPIRES`nlocal:studio  ready    local     container  gvisor   -`nlocal:old     stopped  local     vm         qemu     -"
         Invoke-CuaUninstall *>&1 | Out-Null
         Test-Path (Join-Path $script:Bin 'cua.exe') | Should -BeFalse
-        foreach ($gone in 'host', 'config.toml', 'credentials.json', 'cache', 'telemetry', 'volume\cache') {
+        Test-Path (Join-Path $script:Bin 'cua-spaces.exe') | Should -BeFalse
+        foreach ($gone in 'host', 'config.toml', 'credentials.json', 'cache', 'volume\cache') {
             Test-Path (Join-Path $script:CuaHome $gone) | Should -BeFalse -Because $gone
         }
         Get-Content -Raw (Join-Path $script:CuaHome 'volume\data\notes.txt') | Should -Match 'x'
@@ -181,6 +185,14 @@ Describe 'Invoke-CuaUninstall' {
         ($indexes -join ',') | Should -Be (($indexes | Sort-Object) -join ',')
         # Cua Driver's skill and MCP entries stay: its flag is only passed with -All.
         @($script:Calls | Where-Object { $_ -like '*--include-cua-driver*' }) | Should -BeNullOrEmpty
+    }
+
+    It 'keeps a standalone cua 1.0+ and removes cua-spaces' {
+        $Yes = [switch]$true
+        $script:CuaVersion = 'cua 1.0.0-preview.1 (test)'
+        Invoke-CuaUninstall *>&1 | Out-Null
+        Test-Path (Join-Path $script:Bin 'cua.exe') | Should -BeTrue
+        Test-Path (Join-Path $script:Bin 'cua-spaces.exe') | Should -BeFalse
     }
 
     It 'removes Cua Driver''s agent entries too only with -All' {
@@ -256,6 +268,7 @@ Describe 'Invoke-CuaUninstall' {
     It 'refuses to remove anything without -Yes when there is no terminal' {
         { Invoke-CuaUninstall *>&1 | Out-Null } | Should -Throw '*rerun with -Yes*'
         Test-Path (Join-Path $script:Bin 'cua.exe') | Should -BeTrue
+        Test-Path (Join-Path $script:Bin 'cua-spaces.exe') | Should -BeTrue
         Test-Path (Join-Path $script:CuaHome 'config.toml') | Should -BeTrue
     }
 

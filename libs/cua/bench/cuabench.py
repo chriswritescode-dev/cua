@@ -655,7 +655,7 @@ def cmd_run(args) -> int:
     out = os.path.abspath(args.out or os.path.join("bench-results", b.name, stamp))
     raw = os.path.join(out, "raw")
     os.makedirs(raw, exist_ok=True)
-    env = dict(os.environ, CUA=cua, CUA_BIN=cua, DO_NOT_TRACK="1", CUA_TELEMETRY="0")
+    env = dict(os.environ, CUA=cua, CUA_BIN=cua)
     # Never the user's own Spaces home: a home of the run's own unless one is
     # given (a bench restarts or stops the daemon of the home it runs in).
     if b.name != "pool-sessions":

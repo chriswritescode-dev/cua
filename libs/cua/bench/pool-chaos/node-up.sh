@@ -8,7 +8,7 @@ mkdir -p "$W/home" "$W/xdg"
 # host-again.sh reads what this machine was set up as.
 printf 'PORT=%s\nNAME=%q\n' "$PORT" "$NAME" > "$W/node.env"
 export CUA_HOME="$W/home" CUA_CREDENTIAL_STORE=file CUA_RELAY_URL="$RELAY" CUA_OIDC_ISSUER="$ISSUER" \
-  CUA_TELEMETRY_ENABLED=false CUA_TELEMETRY=off DO_NOT_TRACK=1 CUA_SPACESD_BIN="$BIN/cua-spacesd" \
+  CUA_SPACESD_BIN="$BIN/cua-spacesd" \
   PATH="$BIN:$PATH" CUA_DAEMON_AUTOSTART=0
 cua daemon stop >/dev/null 2>&1 || true
 cua auth login --no-browser 2>&1 | tail -1

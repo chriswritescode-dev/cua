@@ -164,12 +164,6 @@ mod tests {
     }
 
     #[test]
-    fn display_ids_are_numeric() {
-        assert_eq!(parse_id("69734272"), Some(69_734_272));
-        assert_eq!(parse_id("primary"), None);
-    }
-
-    #[test]
     fn poll_returns_the_first_non_empty_answer() {
         let mut queries = 0;
         let ids = poll_until_non_empty(

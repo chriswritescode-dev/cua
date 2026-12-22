@@ -17,9 +17,6 @@
 #   --no-connect             do not connect Claude Code, Codex and Cursor, and
 #                            skip the permission guide
 #   --no-test                do not run `cua-driver test` at the end
-#   --backend=rust           explicit Rust backend (no-op; Rust is the only option)
-#   --experimental-rust      legacy alias for --backend=rust (no-op)
-#   --backend=swift          retired Swift backend (no-op; accepted for compat)
 #
 # Env overrides:
 #   CUA_DRIVER_LOCAL_INSTALL_DIR=PATH  same as --bin-dir
@@ -40,23 +37,4 @@ if [[ ! -f "$HELPER" ]]; then
     exit 1
 fi
 
-FORWARDED_ARGS=()
-PASSTHROUGH=0
-while [[ $# -gt 0 ]]; do
-    if [[ "$PASSTHROUGH" == "1" ]]; then
-        FORWARDED_ARGS+=("$1"); shift; continue
-    fi
-    case "$1" in
-        --experimental-rust) shift ;;
-        --backend=rust)      shift ;;
-        --backend=swift)     shift ;;
-        --backend=*)
-            printf 'error: unknown backend %q; supported: rust\n' "${1#*=}" >&2
-            exit 2
-            ;;
-        --)                  PASSTHROUGH=1; shift ;;
-        *)                   FORWARDED_ARGS+=("$1"); shift ;;
-    esac
-done
-
-exec /bin/bash "$HELPER" ${FORWARDED_ARGS[@]+"${FORWARDED_ARGS[@]}"}
+exec /bin/bash "$HELPER" "$@"

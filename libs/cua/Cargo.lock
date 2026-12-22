@@ -2291,7 +2291,7 @@ dependencies = [
 
 [[package]]
 name = "cua-agent-setup"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2310,7 +2310,7 @@ dependencies = [
 
 [[package]]
 name = "cua-agent-threads"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -2322,7 +2322,7 @@ dependencies = [
 
 [[package]]
 name = "cua-agents"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "cua-agent-setup",
@@ -2344,7 +2344,7 @@ dependencies = [
 
 [[package]]
 name = "cua-auth"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2369,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "cua-bindgen"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "anyhow",
  "camino",
@@ -2381,7 +2381,7 @@ dependencies = [
 
 [[package]]
 name = "cua-byoc"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -2420,7 +2420,7 @@ dependencies = [
 
 [[package]]
 name = "cua-chaos"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "clap",
  "serde",
@@ -2431,7 +2431,7 @@ dependencies = [
 
 [[package]]
 name = "cua-chromium-storage"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "cua-teleport-bundle",
@@ -2446,7 +2446,7 @@ dependencies = [
 
 [[package]]
 name = "cua-ci"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2474,7 +2474,7 @@ dependencies = [
 
 [[package]]
 name = "cua-cli"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2530,7 +2530,7 @@ dependencies = [
 
 [[package]]
 name = "cua-cluster"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2563,7 +2563,7 @@ dependencies = [
 
 [[package]]
 name = "cua-compat"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "cua-compat-cmd"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "clap",
  "cua-sdk",
@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "cua-connections"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "cua-contrib"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2661,7 +2661,7 @@ dependencies = [
 
 [[package]]
 name = "cua-crash"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "regex-lite",
  "sentry",
@@ -2670,7 +2670,7 @@ dependencies = [
 
 [[package]]
 name = "cua-create-failure"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -2678,7 +2678,7 @@ dependencies = [
 
 [[package]]
 name = "cua-daemon"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2728,7 +2728,7 @@ dependencies = [
 
 [[package]]
 name = "cua-daemon-core"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2773,7 +2773,7 @@ dependencies = [
 
 [[package]]
 name = "cua-disk"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "bollard",
@@ -2788,7 +2788,7 @@ dependencies = [
 
 [[package]]
 name = "cua-home"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "libc",
  "tempfile",
@@ -2797,7 +2797,7 @@ dependencies = [
 
 [[package]]
 name = "cua-host"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -2825,7 +2825,7 @@ dependencies = [
 
 [[package]]
 name = "cua-hotspot"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "futures-util",
  "tokio",
@@ -2833,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "cua-icon-cache"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "cua-home",
  "hex",
@@ -2846,7 +2846,7 @@ dependencies = [
 
 [[package]]
 name = "cua-image"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2875,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "cua-keyvault"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "argon2",
  "async-trait",
@@ -2903,7 +2903,7 @@ dependencies = [
 
 [[package]]
 name = "cua-logging"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "tracing",
  "tracing-appender",
@@ -2912,7 +2912,7 @@ dependencies = [
 
 [[package]]
 name = "cua-machine-seal"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "chacha20poly1305 0.11.0",
  "cua-home",
@@ -2928,7 +2928,7 @@ dependencies = [
 
 [[package]]
 name = "cua-media-client"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "cua-media-codec",
  "cua-media-protocol",
@@ -2938,7 +2938,7 @@ dependencies = [
 
 [[package]]
 name = "cua-media-codec"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "audiopus_sys",
  "criterion",
@@ -2959,7 +2959,7 @@ dependencies = [
 
 [[package]]
 name = "cua-media-protocol"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -2967,7 +2967,7 @@ dependencies = [
 
 [[package]]
 name = "cua-media-transport"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "cua-media-protocol",
  "quinn",
@@ -2980,7 +2980,7 @@ dependencies = [
 
 [[package]]
 name = "cua-mesh"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "boringtun",
@@ -3016,7 +3016,7 @@ dependencies = [
 
 [[package]]
 name = "cua-microvm-init"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "libc",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "cua-mock-llm"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "axum",
  "bytes",
@@ -3041,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "cua-proto"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "pbjson",
  "pbjson-build",
@@ -3059,7 +3059,7 @@ dependencies = [
 
 [[package]]
 name = "cua-push"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3080,7 +3080,7 @@ dependencies = [
 
 [[package]]
 name = "cua-replica-lab"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "cua-cluster",
@@ -3099,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "cua-repo-cache"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "cua-home",
  "hex",
@@ -3115,7 +3115,7 @@ dependencies = [
 
 [[package]]
 name = "cua-sandbox-core"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -3149,7 +3149,7 @@ dependencies = [
 
 [[package]]
 name = "cua-sdk"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3198,14 +3198,14 @@ dependencies = [
 
 [[package]]
 name = "cua-sdk-native"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "cua-sdk",
 ]
 
 [[package]]
 name = "cua-share"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "bytes",
  "cua-sandbox-core",
@@ -3233,7 +3233,7 @@ dependencies = [
 
 [[package]]
 name = "cua-snapshot-sync"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -3260,7 +3260,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -3313,7 +3313,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-app-core"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3336,7 +3336,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-cli"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -3381,7 +3381,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-cluster"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -3416,7 +3416,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-contract"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "schemars",
  "serde",
@@ -3425,7 +3425,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-ext"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3478,7 +3478,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-ffi"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "cua-chromium-storage",
@@ -3512,7 +3512,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spaces-transcript"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "serde_json",
  "thiserror 2.0.20",
@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spacesd-client"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3565,7 +3565,7 @@ dependencies = [
 
 [[package]]
 name = "cua-spacesd-html5"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -3586,7 +3586,7 @@ dependencies = [
 
 [[package]]
 name = "cua-teleport"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "aes 0.8.4",
  "block2 0.6.2",
@@ -3626,7 +3626,7 @@ dependencies = [
 
 [[package]]
 name = "cua-teleport-bundle"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm",
@@ -3646,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "cua-viewer"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "apple-cf",
  "axum",
@@ -3680,7 +3680,7 @@ dependencies = [
 
 [[package]]
 name = "cua-vmm"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "backhand",
@@ -3718,7 +3718,7 @@ dependencies = [
 
 [[package]]
 name = "cua-volume"
-version = "0.31.26"
+version = "0.33.5"
 dependencies = [
  "async-trait",
  "aws-credential-types",
@@ -7994,9 +7994,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.45"
+version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634"
+checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "aws-lc-rs",
  "log",

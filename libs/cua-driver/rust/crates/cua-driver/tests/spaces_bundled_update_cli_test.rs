@@ -23,7 +23,6 @@ fn run(driver: &std::path::Path, home: &std::path::Path, args: &[&str]) -> Outpu
         .args(args)
         .env("HOME", home)
         .env("CUA_DRIVER_RS_HOME", home)
-        .env("CUA_DRIVER_RS_TELEMETRY_ENABLED", "0")
         .output()
         .unwrap()
 }

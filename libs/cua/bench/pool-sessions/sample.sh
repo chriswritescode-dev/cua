@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every 15 s, append the pool coordinator's counters, metrics and per-machine load (JSON lines).
-export DO_NOT_TRACK=1 CUA_HOME=${CUA_HOME:-$HOME/.cua}
+export CUA_HOME=${CUA_HOME:-$HOME/.cua}
 D=${1:-4200}; OUT=${2:-$HOME/coord-samples.jsonl}
 END=$(( $(date +%s) + D ))
 while [ "$(date +%s)" -lt "$END" ]; do

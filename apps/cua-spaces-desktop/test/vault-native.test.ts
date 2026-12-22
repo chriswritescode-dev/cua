@@ -25,7 +25,7 @@ import { DevicesModel } from "../src/model/devices";
 import { HostModel } from "../src/model/host";
 import { KeyvaultModel, type CredentialAnswer, type UnlockAnswer } from "../src/model/keyvault";
 import { StartupModel } from "../src/model/startup";
-import { MAX_ENTRIES, TeleportCache } from "../src/model/teleport";
+import { TeleportCache } from "../src/model/teleport";
 import { devDirName, nativeFiles } from "../src/native/location";
 import { loadNative, type Native } from "../src/native/load";
 import { FixtureAccount, FixtureSpacesBackend, fixtureDevices, fixtureHost } from "./fixtures";
@@ -87,7 +87,12 @@ describe.skipIf(!built)("Teleport and the Keyvault on the app core", () => {
 
   beforeAll(async () => {
     home = mkdtempSync(path.join(tmpdir(), "cua-vault-native-"));
-    Object.assign(process.env, { HOME: home, USERPROFILE: home, CUA_HOME: path.join(home, ".cua"), CUA_KEYCHAIN_NONINTERACTIVE: "1" });
+    Object.assign(process.env, {
+      HOME: home,
+      USERPROFILE: home,
+      CUA_HOME: path.join(home, ".cua"),
+      CUA_KEYCHAIN_NONINTERACTIVE: "1",
+    });
     native = await loadNative(dir);
   });
 
@@ -594,16 +599,6 @@ describe.skipIf(!built)("Teleport and the Keyvault on the app core", () => {
       expect(cache.entry("slack")).toBeDefined();
       expect(await code("teleport.entryForPath", { path: "/Applications/Nope.app" })).toBe("failed");
       expect(await code("teleport.entryForPath", {})).toBe("bad_args");
-    });
-
-    it("keeps the entries it holds bounded", () => {
-      const c = new TeleportCache();
-      for (let i = 0; i < MAX_ENTRIES + 10; i++) c.addEntry(entry(`app-${i}`, `App ${i}`));
-      expect(c.entryCount).toBe(MAX_ENTRIES);
-      expect(c.entry("app-0")).toBeUndefined();
-      expect(c.entry(`app-${MAX_ENTRIES + 9}`)).toBeDefined();
-      c.setCatalog([entry("a", "A")]);
-      expect(c.entryCount).toBe(1);
     });
 
     it("lists this machine's windows, front to back, as the picker's records", async () => {

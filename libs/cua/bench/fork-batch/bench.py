@@ -230,7 +230,6 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true", help="keep the forks")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
-    os.environ.setdefault("CUA_TELEMETRY", "0")
     res = asyncio.run(run(args))
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     with open(args.out, "w") as f:

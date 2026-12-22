@@ -1640,9 +1640,6 @@ pub fn retry_session_cleanup(session_id: &str) -> SessionCleanupReport {
         )
     };
 
-    // Part of the tracked cleanup, so a revival waiting on it cannot have
-    // its new capture policy cleared by this end.
-    crate::capture_scope::clear_session(session_id);
     let mut successes = Vec::new();
     let mut failures = Vec::new();
     let mut lifecycle = loop {
@@ -1775,19 +1772,15 @@ fn revoke_sessions_matching(keep: impl Fn(&str) -> bool) -> usize {
 /// otherwise an operator revocation could be bypassed by reusing the same
 /// public session label on another transport.
 pub fn forget_ended_sessions_with_prefix(prefix: &str) -> usize {
-    let forgotten = {
-        let mut lifecycle = lifecycle();
-        let before = lifecycle.episodes.len();
-        lifecycle
-            .episodes
-            .retain(|session, episode| !session.starts_with(prefix) || episode.live().is_some());
-        lifecycle
-            .closed_transports
-            .retain(|owner, _| !owner.starts_with(prefix));
-        before - lifecycle.episodes.len()
-    };
-    crate::capture_scope::clear_sessions_with_prefix(prefix);
-    forgotten
+    let mut lifecycle = lifecycle();
+    let before = lifecycle.episodes.len();
+    lifecycle
+        .episodes
+        .retain(|session, episode| !session.starts_with(prefix) || episode.live().is_some());
+    lifecycle
+        .closed_transports
+        .retain(|owner, _| !owner.starts_with(prefix));
+    before - lifecycle.episodes.len()
 }
 
 /// Whether `fire_session_end` has already run for this `session_id`. The
@@ -2618,7 +2611,6 @@ mod tests {
         drop(begin(released, owner_a).unwrap());
         for label in &explicit {
             drop(begin(label, owner_a).unwrap());
-            crate::capture_scope::bind_session(label, None).unwrap();
             assert!(end_session_for_owner(label, owner_a));
         }
         drop(begin(owner_b, owner_b).unwrap());
@@ -2658,11 +2650,6 @@ mod tests {
             assert!(is_session_ended(label), "{label}");
             assert!(!recreates_on_next_call(label, owner_b));
             assert_eq!(begin(label, owner_b).err(), Some(DispatchRefusal::Ended));
-            assert_eq!(
-                crate::capture_scope::bind_session(label, None).err(),
-                Some(crate::capture_scope::BindError::Ended)
-            );
-            assert!(crate::capture_scope::get_session(label).is_none());
         }
         // A's late call is still refused, since its ended labels name it.
         assert_eq!(

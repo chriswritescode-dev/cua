@@ -42,16 +42,14 @@ SHM_MIB=${SHM_MIB:-256}
 OUT=${OUT:-results}
 mkdir -p "$OUT"
 rm -f "$OUT"/*.jsonl
-# Benchmarks are not product usage: no anonymous telemetry.
-export DO_NOT_TRACK=1 CUA_TELEMETRY=0
-
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 
 # Host memory the VMs hold, MiB: the working set of every `cua-microvm-*` QEMU
 # (the VMs' own processes only; the other QEMUs on the machine are not counted).
 host_used_mib() {
-  powershell.exe -NoProfile -Command "[math]::Round((Get-CimInstance Win32_Process -Filter \"Name='qemu-system-x86_64.exe'\" | Where-Object { \$_.CommandLine -like '*cua-microvm-*' } | Measure-Object -Property WorkingSetSize -Sum).Sum / 1MB)" | tr -d ''
+  powershell.exe -NoProfile -Command "[math]::Round((Get-CimInstance Win32_Process -Filter \"Name='qemu-system-x86_64.exe'\" | Where-Object { \$_.CommandLine -like '*cua-microvm-*' } | Measure-Object -Property WorkingSetSize -Sum).Sum / 1MB)" | tr -d '
+'
 }
 
 # timed NAME FILE CMD... -> appends {"phase","name","ms","rc"}, prints ms

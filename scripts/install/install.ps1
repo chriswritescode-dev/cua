@@ -29,8 +29,9 @@ without a sign-in here (kept for scripts).
 Set CUA_INSTALL_NONINTERACTIVE=1 to never prompt. Add -Verbose to see every
 step (checkout paths, builds, installs).
 
-Builds with cargo from this checkout, installs `cua.exe` and `cua-spacesd.exe`
-to %LOCALAPPDATA%\Programs\cua\bin (or -Prefix\bin), adds that directory to
+Builds with cargo from this checkout, installs `cua-spaces.exe` and
+`cua-spacesd.exe` to %LOCALAPPDATA%\Programs\cua\bin (or -Prefix\bin), with a
+`cua.exe` link unless an existing `cua 1.0+` is kept, adds that directory to
 your user PATH (-NoModifyPath skips it), then runs `cua auth login` when a user
 is at the console (not with -CliOnly, -Pair or -NoOnboarding).
 
@@ -305,11 +306,28 @@ function Invoke-Cargo([string]$Manifest, [string]$Package) {
     if ($LASTEXITCODE -ne 0) { Stop-Install "cargo build failed for $Package (exit $LASTEXITCODE)" }
 }
 
-# cua-host looks for cua-spacesd next to `cua`, so it is built and installed
-# into the same bin directory.
+# Test-CuaVersionV1: succeeds when semver major >= 1 (including prereleases).
+function Test-CuaVersionV1([string]$Version) {
+    $v = $Version -replace '^v', ''
+    if ($v -match '^(\d+)\.\d+\.\d+') { return ([int]$Matches[1] -ge 1) }
+    return $false
+}
+
+function Get-CuaCliVersion([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return '' }
+    try {
+        $out = (& $Path --version 2>$null | Out-String)
+        if ($out -match '^cua\s+(\S+)') { return $Matches[1] }
+    } catch {}
+    return ''
+}
+
+# cua-host looks for cua-spacesd next to `cua-spaces`, so it is built and
+# installed into the same bin directory.
 function Install-Cli([string]$RepoRoot) {
     $bin = Get-CliBinDir
-    $target = Join-Path $bin 'cua.exe'
+    $target = Join-Path $bin 'cua-spaces.exe'
+    $cuaLink = Join-Path $bin 'cua.exe'
     if (-not ($CliOnly -or $Only) -and -not (Confirm-Step "Install the command-line tools to ${target}?")) { Stop-Install 'cancelled; rerun with -Prefix DIR to choose another location' }
     $cuaOut = Join-Path (Get-TargetDir (Join-Path $RepoRoot 'libs' 'cua' 'target')) 'release' 'cua.exe'
     $spacesdOut = Join-Path (Get-TargetDir (Join-Path $RepoRoot 'libs' 'cua-spacesd' 'target')) 'release' 'cua-spacesd.exe'
@@ -317,18 +335,37 @@ function Install-Cli([string]$RepoRoot) {
     Invoke-Cargo (Join-Path $RepoRoot 'libs' 'cua' 'Cargo.toml') 'cua-cli'
     Write-Step "Building cua-spacesd from $RepoRoot"
     Invoke-Cargo (Join-Path $RepoRoot 'libs' 'cua-spacesd' 'Cargo.toml') 'cua-spacesd'
+    $haveCua = Get-CuaCliVersion $cuaLink
+    $keepCua = $false
+    if ($haveCua -and (Test-CuaVersionV1 $haveCua)) {
+        Write-Step "kept $cuaLink (cua $haveCua is 1.0 or newer; the Spaces CLI is at $target)"
+        $keepCua = $true
+    }
     if ($DryRun) {
         Write-Host "[dry-run] install $cuaOut -> $target"
         Write-Host "[dry-run] install $spacesdOut -> $(Join-Path $bin 'cua-spacesd.exe')"
+        if (-not $keepCua) { Write-Host "[dry-run] link $cuaLink -> cua-spaces.exe" }
     } else {
         foreach ($file in @($cuaOut, $spacesdOut)) {
             if (-not (Test-Path -LiteralPath $file)) { Stop-Install "cargo did not produce $file" }
         }
         New-Item -ItemType Directory -Force -Path $bin | Out-Null
-        Copy-Item -LiteralPath $cuaOut -Destination $target -Force
-        Copy-Item -LiteralPath $spacesdOut -Destination (Join-Path $bin 'cua-spacesd.exe') -Force
+        Copy-Item -LiteralPath $cuaOut -Destination "$target.tmp.$PID" -Force
+        Move-Item -LiteralPath "$target.tmp.$PID" -Destination $target -Force
+        $spacesd = Join-Path $bin 'cua-spacesd.exe'
+        Copy-Item -LiteralPath $spacesdOut -Destination "$spacesd.tmp.$PID" -Force
+        Move-Item -LiteralPath "$spacesd.tmp.$PID" -Destination $spacesd -Force
         Write-Info "installed $target"
-        Write-Info "installed $(Join-Path $bin 'cua-spacesd.exe')"
+        Write-Info "installed $spacesd"
+        if (-not $keepCua) {
+            Remove-Item -LiteralPath $cuaLink -Force -ErrorAction SilentlyContinue
+            try {
+                New-Item -ItemType SymbolicLink -Path $cuaLink -Target $target -ErrorAction Stop | Out-Null
+            } catch {
+                Copy-Item -LiteralPath $target -Destination $cuaLink -Force
+            }
+            Write-Info "linked $cuaLink -> cua-spaces.exe"
+        }
         $script:DidCli = $target
     }
     if (-not (Test-OnPath $bin)) {
@@ -446,6 +483,9 @@ function Invoke-HostSetup([string]$Cua, $Sel) {
 function Find-ExistingCua {
     if (-not $Pair -or $Prefix -or $env:CUA_INSTALL_REINSTALL -eq '1') { return $null }
     $candidates = @()
+    $onSpacesPath = Get-Command cua-spaces -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($onSpacesPath) { $candidates += $onSpacesPath.Source }
+    if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\cua\bin\cua-spaces.exe') }
     $onPath = Get-Command cua -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($onPath) { $candidates += $onPath.Source }
     if ($env:LOCALAPPDATA) { $candidates += (Join-Path $env:LOCALAPPDATA 'Programs\cua\bin\cua.exe') }

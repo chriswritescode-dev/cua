@@ -19,6 +19,10 @@ pub(crate) enum UpdateOwner {
     /// installer would add a second driver beside it.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     HostApp(String),
+    /// The `cua-driver` Python package, which carries its own executable. The
+    /// standalone installer writes somewhere else, so it would report success
+    /// while the package's copy, usually first on PATH, stays old.
+    PythonPackage,
 }
 
 impl UpdateOwner {
@@ -36,6 +40,13 @@ impl UpdateOwner {
                  stable/nightly channel switching are disabled, so a second driver is never \
                  installed beside it."
             ),
+            Self::PythonPackage => {
+                "This Cua Driver was installed as a Python package. Update it in the same Python \
+                 environment with `python -m pip install --upgrade cua-driver`. The standalone \
+                 installer and stable/nightly channel switching are disabled, because they would \
+                 add a second driver and leave this one unchanged."
+                    .to_owned()
+            }
         }
     }
 }
@@ -43,6 +54,9 @@ impl UpdateOwner {
 /// Only positive ownership disables the upstream updater. Missing pacman,
 /// failed queries, and unresolved paths retain unmanaged behavior.
 pub(crate) fn update_owner() -> Option<UpdateOwner> {
+    if in_python_package(&std::env::current_exe().ok()?) {
+        return Some(UpdateOwner::PythonPackage);
+    }
     #[cfg(target_os = "macos")]
     {
         let executable = std::fs::canonicalize(std::env::current_exe().ok()?).ok()?;
@@ -74,6 +88,19 @@ fn host_app(path: &std::path::Path) -> Option<String> {
     let contents = parents.next().flatten()?;
     let app = parents.next().flatten()?.to_str()?.strip_suffix(".app")?;
     (helpers == "Helpers" && contents == "Contents" && !app.is_empty()).then(|| app.to_owned())
+}
+
+/// Whether this is `cua_driver/bin/<executable>` of an importable package.
+fn in_python_package(executable: &std::path::Path) -> bool {
+    let Some(bin) = executable.parent() else {
+        return false;
+    };
+    let Some(package) = bin.parent() else {
+        return false;
+    };
+    bin.file_name().is_some_and(|name| name == "bin")
+        && package.file_name().is_some_and(|name| name == "cua_driver")
+        && package.join("__init__.py").is_file()
 }
 
 /// How long one ownership query may run before the install counts as unmanaged.

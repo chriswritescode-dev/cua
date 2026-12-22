@@ -33,11 +33,9 @@ High-level API (optional extras)
 (0.1.x), resolved lazily from the optional extras::
 
     pip install "cua[sandbox]"   # cua-sandbox: Sandbox, Image, runtimes ...
-    pip install "cua[agent]"     # cua-agent: ComputerAgent, callbacks, tools
     pip install "cua[all]"
 
     from cua import Sandbox, Image          # cua_sandbox.Sandbox / Image
-    from cua import ComputerAgent           # cua_agent.ComputerAgent
 
 With cua-sandbox installed, `cua.Sandbox` is the high-level
 `cua_sandbox.Sandbox`; the SDK's own sandbox handle type (what
@@ -64,7 +62,7 @@ from ._native import *  # noqa: F401,F403
 from ._native import Cua, CuaConfig
 from ._native import Sandbox as SandboxHandle
 
-__version__ = "0.31.26"  # x-release-please-version
+__version__ = "0.33.5"  # x-release-please-version
 
 
 # ── Sandbox refs ───────────────────────────────────────────────────────────
@@ -244,10 +242,6 @@ _LAZY: dict[str, tuple[str, str, str]] = {
     "Mobile": ("cua_sandbox.interfaces.mobile", "Mobile", "sandbox"),
     "Terminal": ("cua_sandbox.interfaces.terminal", "Terminal", "sandbox"),
     "Window": ("cua_sandbox.interfaces.window", "Window", "sandbox"),
-    "ComputerAgent": ("cua_agent", "ComputerAgent", "agent"),
-    "AgentResponse": ("cua_agent", "AgentResponse", "agent"),
-    "Messages": ("cua_agent", "Messages", "agent"),
-    "register_agent": ("cua_agent", "register_agent", "agent"),
 }
 
 

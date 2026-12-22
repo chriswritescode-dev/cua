@@ -10,13 +10,13 @@
 
 use core_graphics::{
     event::{CGEvent, CGEventFlags},
-    event_source::{CGEventSource, CGEventSourceStateID},
+    event_source::CGEventSource,
 };
-use cua_driver_core::security_prompt::PromptInput;
+use cua_driver_core::{desktop_state::Dispatch, security_prompt::PromptInput};
 use foreign_types::ForeignType;
 use std::sync::{Arc, Mutex};
 
-use super::input_source;
+use super::{input_source, source::agent_event_source};
 
 const SCREEN_SHARING_BUNDLE_ID: &str = "com.apple.ScreenSharing";
 const IOS_SIMULATOR_BUNDLE_ID: &str = "com.apple.iphonesimulator";
@@ -84,6 +84,10 @@ pub fn press_key_while(
     modifiers: &[&str],
     may_send: impl FnOnce() -> bool,
 ) -> anyhow::Result<bool> {
+    // A sheet that the Open and Save Panel Service draws takes its keys in
+    // that process, not in the app that owns the frame.
+    let pid =
+        crate::windows::PanelRoute::find(pid, None, true).map_or(pid, |route| route.recipient);
     // Handle "+" / "plus" → Shift+= (US keyboard layout).
     let (key_code, flags) = if key == "+" || key.to_lowercase() == "plus" {
         (
@@ -106,6 +110,7 @@ pub fn press_key_while(
     if !may_send() {
         return Ok(false);
     }
+    Dispatch::current().admit()?;
     submit_down();
     key_gap_sleep();
     post_keyboard_event(pid, &up);
@@ -270,8 +275,7 @@ pub fn type_text_while_keys(
     inter_char_delay_ms: u64,
     mut may_send: impl FnMut() -> bool,
 ) -> anyhow::Result<usize> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
     let layout = current_layout();
     let mut sent = 0;
     for ch in text.chars() {
@@ -294,6 +298,7 @@ pub fn type_text_while_keys(
         if !may_send() {
             return Ok(sent);
         }
+        Dispatch::current().admit()?;
         submit_down();
         key_gap_sleep();
         post_keyboard_event(pid, &up);
@@ -309,11 +314,11 @@ pub fn type_text_while_keys(
 
 /// Type a string character-by-character to `pid`.
 pub fn type_text(pid: i32, text: &str) -> anyhow::Result<()> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
 
     for ch in text.chars() {
         let (down, up) = char_key_events(&source, ch)?;
+        Dispatch::current().admit()?;
         post_keyboard_event(pid, &down);
         key_gap_sleep();
         post_keyboard_event(pid, &up);
@@ -342,8 +347,7 @@ pub fn type_text_while(
     inter_char_delay_ms: u64,
     mut may_send: impl FnMut() -> bool,
 ) -> anyhow::Result<usize> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
     let mut sent = 0;
     if inter_char_delay_ms == 0 {
         for chunk in plan_chunks(text) {
@@ -361,6 +365,7 @@ pub fn type_text_while(
             if !may_send() {
                 return Ok(sent);
             }
+            Dispatch::current().admit()?;
             submit_down();
             key_gap_sleep();
             post_keyboard_event(pid, &up);
@@ -376,6 +381,7 @@ pub fn type_text_while(
         if !may_send() {
             return Ok(sent);
         }
+        Dispatch::current().admit()?;
         submit_down();
         key_gap_sleep();
         post_keyboard_event(pid, &up);
@@ -419,8 +425,7 @@ pub fn press_key_global(prompt: PromptInput, key: &str, modifiers: &[&str]) -> a
 
     // The HID queue reaches the frontmost app, which may be Screen Sharing.
     let key_code = target_key_code(crate::apps::frontmost_pid(), key, modifiers)?;
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
     let mut active_flags = CGEventFlags::CGEventFlagNull;
     let mut pressed_modifiers: Vec<(u16, CGEventFlags)> = Vec::new();
 
@@ -467,8 +472,7 @@ pub(super) fn with_global_modifier_keys<T>(
     modifiers: &[&str],
     gesture: impl FnOnce(CGEventFlags) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
     let mut active_flags = CGEventFlags::CGEventFlagNull;
     let mut pressed = Vec::new();
 
@@ -551,6 +555,9 @@ fn post_global_key(
     key_down: bool,
     flags: CGEventFlags,
 ) -> anyhow::Result<()> {
+    if key_down {
+        Dispatch::current().admit()?;
+    }
     let event = CGEvent::new_keyboard_event(source.clone(), key_code, key_down)
         .map_err(|_| anyhow::anyhow!("CGEvent keyboard event creation failed"))?;
     event.set_flags(flags);
@@ -647,10 +654,10 @@ pub fn type_text_global(
 ) -> anyhow::Result<()> {
     crate::security_prompt::refuse_frontmost_keys(prompt)?;
 
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
     for ch in text.chars() {
         let (down, up) = char_key_events(&source, ch)?;
+        Dispatch::current().admit()?;
         post_hid_key(&down);
         key_gap_sleep();
         post_hid_key(&up);
@@ -685,10 +692,7 @@ pub fn type_text_physical_global(
             .iter()
             .map(|event| create_bare_keyboard_event(event.key_code, event.key_down))
             .collect::<anyhow::Result<Vec<_>>>()?;
-        for cg_event in native_events {
-            post_hid_key(&cg_event);
-            key_gap_sleep();
-        }
+        post_chord(&native_events)?;
         let extra = std::time::Duration::from_millis(inter_char_delay_ms).saturating_sub(key_gap());
         if !extra.is_zero() {
             std::thread::sleep(extra);
@@ -735,11 +739,38 @@ pub fn press_key_bare_global(
             Ok(event)
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
-    for event in events {
-        post_hid_key(&event);
-        key_gap_sleep();
-    }
-    Ok(())
+    post_chord(&events)
+}
+
+fn post_chord(events: &[CGEvent]) -> anyhow::Result<()> {
+    let dispatch = Dispatch::current();
+    play_chord(
+        events,
+        || dispatch.admit(),
+        |event| {
+            post_hid_key(event);
+            key_gap_sleep();
+        },
+    )
+}
+
+/// Both physical-text and bare chords are prebuilt in mirrored order.
+/// On interruption send only the ups corresponding to downs already posted.
+fn play_chord<T>(
+    events: &[T],
+    mut admit: impl FnMut() -> anyhow::Result<()>,
+    mut post: impl FnMut(&T),
+) -> anyhow::Result<()> {
+    debug_assert_eq!(events.len() % 2, 0);
+    let mut held = 0;
+    let result = events[..events.len() / 2].iter().try_for_each(|event| {
+        admit()?;
+        post(event);
+        held += 1;
+        Ok(())
+    });
+    events[events.len() - held..].iter().for_each(post);
+    result
 }
 
 /// The chord's transitions with the flags each one carries. A modifier's own
@@ -770,7 +801,9 @@ fn create_bare_keyboard_event(key_code: u16, key_down: bool) -> anyhow::Result<C
         if event_ref.is_null() {
             anyhow::bail!("CGEventCreateKeyboardEvent with default source failed");
         }
-        Ok(CGEvent::from_ptr(event_ref))
+        let event = CGEvent::from_ptr(event_ref);
+        super::source::stamp_agent_event(&event);
+        Ok(event)
     }
 }
 
@@ -919,13 +952,15 @@ fn prepare_keyboard_event(pid: i32, event: &CGEvent) -> impl FnOnce() + '_ {
 }
 
 fn post_key(pid: i32, key_code: u16, key_down: bool, flags: CGEventFlags) -> anyhow::Result<()> {
+    if key_down {
+        Dispatch::current().admit()?;
+    }
     post_keyboard_event(pid, &key_event(key_code, key_down, flags)?);
     Ok(())
 }
 
 fn key_event(key_code: u16, key_down: bool, flags: CGEventFlags) -> anyhow::Result<CGEvent> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    let source = agent_event_source()?;
     let event = CGEvent::new_keyboard_event(source, key_code, key_down)
         .map_err(|_| anyhow::anyhow!("CGEvent::new_keyboard_event failed"))?;
     // HIDSystemState can inherit physically held modifiers. Always overwrite
@@ -941,8 +976,10 @@ fn post_key_no_auth(
     key_down: bool,
     flags: CGEventFlags,
 ) -> anyhow::Result<()> {
-    let source = CGEventSource::new(CGEventSourceStateID::HIDSystemState)
-        .map_err(|_| anyhow::anyhow!("CGEventSource::new failed"))?;
+    if key_down {
+        Dispatch::current().admit()?;
+    }
+    let source = agent_event_source()?;
     let event = CGEvent::new_keyboard_event(source, key_code, key_down)
         .map_err(|_| anyhow::anyhow!("CGEvent::new_keyboard_event failed"))?;
     event.set_flags(flags);
@@ -1366,7 +1403,34 @@ fn unknown_key_message(key: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use core_graphics::event::CGEventType;
+    use core_graphics::{
+        event::{CGEventType, EventField},
+        event_source::CGEventSourceStateID,
+    };
+
+    #[test]
+    fn interrupted_chords_release_only_the_modifiers_that_went_down() {
+        for allowed in 0..=3 {
+            let mut attempts = 0;
+            let mut sent = Vec::new();
+            let result = play_chord(
+                &[1, 2, 3, -3, -2, -1],
+                || {
+                    attempts += 1;
+                    anyhow::ensure!(attempts <= allowed, "focus lost");
+                    Ok(())
+                },
+                |key| sent.push(*key),
+            );
+            assert_eq!(result.is_ok(), allowed == 3);
+            assert_eq!(
+                sent,
+                (1..=allowed)
+                    .chain((1..=allowed).rev().map(|i| -i))
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
 
     #[test]
     fn arrows_space_and_return_open_a_popup_menu_letters_do_not() {
@@ -1548,6 +1612,10 @@ mod tests {
     fn bare_modifier_events_derive_type_and_flags_from_default_source() {
         let shift_down = create_bare_keyboard_event(SHIFT_KEY_CODE, true).unwrap();
         assert_eq!(
+            shift_down.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA),
+            crate::input::AGENT_EVENT_SOURCE_USER_DATA
+        );
+        assert_eq!(
             shift_down.get_type() as u32,
             CGEventType::FlagsChanged as u32
         );
@@ -1671,21 +1739,6 @@ mod tests {
                 .contains(CGEventFlags::CGEventFlagCommand),
             "the chord's base key must carry Command"
         );
-    }
-
-    #[test]
-    fn key_forwarder_detection_is_exact_and_case_sensitive() {
-        assert_eq!(
-            key_forwarder_for_bundle_id("com.apple.ScreenSharing"),
-            Some(KeyForwarder::ScreenSharing)
-        );
-        assert_eq!(
-            key_forwarder_for_bundle_id("com.apple.iphonesimulator"),
-            Some(KeyForwarder::IosSimulator)
-        );
-        assert_eq!(key_forwarder_for_bundle_id("com.apple.screensharing"), None);
-        assert_eq!(key_forwarder_for_bundle_id("com.microsoft.rdc.macos"), None);
-        assert_eq!(key_forwarder_for_bundle_id("com.apple.TextEdit"), None);
     }
 
     #[test]
@@ -1954,37 +2007,6 @@ mod chunk_tests {
 mod bench {
     use super::*;
 
-    /// Micro-benchmark: wall time to post a 100-character string to `pid`,
-    /// paced (the old 30 ms default) versus batched. Run with
-    /// `CUA_BENCH_PID=<pid> cargo test -p platform-macos bench_type_text_posting -- --ignored --nocapture`.
-    #[test]
-    #[ignore]
-    fn bench_type_text_posting() {
-        let pid: i32 = std::env::var("CUA_BENCH_PID")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .expect("set CUA_BENCH_PID to a running app's pid");
-        let text = "The quick brown fox jumps over the lazy dog. 0123456789 hello there, world! Cua Driver type_text bench.";
-        assert!(text.chars().count() >= 100);
-        for (label, delay) in [
-            ("paced (before, delay_ms=30)", 30u64),
-            ("batched (after, delay_ms=0)", 0),
-        ] {
-            let mut ms: Vec<f64> = (0..9)
-                .map(|_| {
-                    let t = std::time::Instant::now();
-                    type_text_with_delay(pid, text, delay).unwrap();
-                    t.elapsed().as_secs_f64() * 1000.0
-                })
-                .collect();
-            ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            println!(
-                "{label}: p50 {:.0} ms over {} chars",
-                ms[ms.len() / 2],
-                text.chars().count()
-            );
-        }
-    }
     /// The layout a US keyboard types, built from the US positions themselves.
     fn us_layout() -> KeyLayout {
         let mut plain = Vec::new();

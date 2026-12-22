@@ -62,10 +62,6 @@ DENSITY_STEP=${DENSITY_STEP:-10}
 DENSITY_FLOOR_MB=${DENSITY_FLOOR_MB:-4096}
 WHAT=${1:-all}
 mkdir -p "$OUT"
-# Benchmarks are not product usage: no anonymous telemetry (its upload at
-# exit also adds a network round trip to every CLI command).
-export DO_NOT_TRACK=1 CUA_TELEMETRY=0
-
 # Milliseconds since the epoch: GNU date has %3N; BSD date (macOS) does not.
 if [ -n "$(date +%s%3N | tr -d 0-9)" ]; then
   now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }

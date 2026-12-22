@@ -250,6 +250,7 @@ Describe 'install.ps1 run' {
     It 'builds the CLI and cua-spacesd from the checkout into -Prefix\bin' -Skip:($IsWindows) {
         $prefix = Join-Path $script:Root 'p1'
         $out = Invoke-Installer @{ CliOnly = $true; Yes = $true; NoOnboarding = $true; NoModifyPath = $true; Prefix = $prefix }
+        Join-Path $prefix 'bin/cua-spaces.exe' | Should -Exist
         Join-Path $prefix 'bin/cua.exe' | Should -Exist
         Join-Path $prefix 'bin/cua-spacesd.exe' | Should -Exist
         $out | Should -Match 'Building the cua CLI from '
@@ -273,7 +274,42 @@ Describe 'install.ps1 run' {
         $out = Invoke-Installer @{ DryRun = $true; Yes = $true; CliOnly = $true; Prefix = $prefix }
         $out | Should -Match '\[dry-run\] cargo build --release -p cua-cli'
         $out | Should -Match '\[dry-run\] cargo build --release -p cua-spacesd'
+        $out | Should -Match '\[dry-run\] link .*cua\.exe -> cua-spaces\.exe'
         $prefix | Should -Not -Exist
+    }
+
+    It 'links cua.exe -> cua-spaces.exe' -Skip:($IsWindows) {
+        $prefix = Join-Path $script:Root 'p-link'
+        $out = Invoke-Installer @{ CliOnly = $true; Yes = $true; NoOnboarding = $true; NoModifyPath = $true; Prefix = $prefix }
+        $link = Get-Item -LiteralPath (Join-Path $prefix 'bin/cua.exe') -Force
+        $link.LinkTarget | Should -Not -BeNullOrEmpty
+        (Split-Path -Leaf $link.LinkTarget) | Should -Be 'cua-spaces.exe'
+    }
+
+    It 'keeps an existing cua 1.x and installs cua-spaces next to it' -Skip:($IsWindows) {
+        $prefix = Join-Path $script:Root 'p-keep1'
+        $bin = Join-Path $prefix 'bin'
+        New-Item -ItemType Directory -Force -Path $bin | Out-Null
+        $cuaExe = Join-Path $bin 'cua.exe'
+        $cloudLog = Join-Path $script:Root 'keep1-cloud.log'
+        Set-Content -LiteralPath $cuaExe -Value @"
+#!/bin/sh
+if [ "`${1:-}" = --version ]; then echo "cua 1.2.3"; exit 0; fi
+echo "`$*" >> '$cloudLog'
+exit 0
+"@
+        chmod +x $cuaExe
+        $out = Invoke-Installer @{ Only = 'host'; Yes = $true; NoOnboarding = $true; NoModifyPath = $true; Prefix = $prefix }
+        ((& $cuaExe --version | Out-String).Trim()) | Should -Be 'cua 1.2.3'
+        Join-Path $bin 'cua-spaces.exe' | Should -Exist
+        $out | Should -Match 'kept .*cua\.exe'
+        $out | Should -Match '1\.0 or newer'
+        $cloudLog | Should -Not -Exist
+    }
+
+    It 'versions: 1.0.0-preview.1 is v1 and 0.31.28 is not' {
+        Test-CuaVersionV1 '1.0.0-preview.1' | Should -BeTrue
+        Test-CuaVersionV1 '0.31.28' | Should -BeFalse
     }
 
     It 'dry run: -Pair plans the CLI and host setup with the code, no sign-in' {

@@ -8,7 +8,6 @@
 #   SITE=http://10.0.0.5:8088 ./run.sh container gvisor 40000 3000 0.5 1024 180 \
 #     ghcr.io/trycua/linux:24.04-slim --os linux --arch x86_64
 set -euo pipefail
-export DO_NOT_TRACK=${DO_NOT_TRACK:-1}
 KIND=$1; RT=$2; COUNT=$3; CONC=$4; CPUS=$5; MEM=$6; SES=$7; IMG=$8
 shift 8
 : "${SITE:?set SITE to the base URL of the test site, reachable from inside the Spaces}"

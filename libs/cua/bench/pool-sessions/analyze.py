@@ -2,7 +2,7 @@
 """analyze.py RUN_ID... — summarize browser-session runs from `cua sb runs RUN --json`."""
 import json, os, subprocess, sys, collections, base64
 
-env = dict(os.environ, DO_NOT_TRACK="1")
+env = dict(os.environ)
 
 def jobs(run):
     out = subprocess.run(["cua", "sb", "runs", run, "--json"], capture_output=True, text=True, env=env).stdout

@@ -33,7 +33,7 @@ expect() { # name, expression over d (stdin), expected
   if [ "$got" = "$3" ]; then echo "ok    $1"; else fail "$1: got [$got], wanted [$3]"; fi
 }
 machine_env() {
-  echo "HOME=$fake_home CUA_HOME=$cua_home CUA_CREDENTIAL_STORE=file CUA_RELAY_URL=$CUA_HARNESS_RELAY_URL CUA_OIDC_ISSUER=$CUA_HARNESS_ISSUER CUA_MESH=off CUA_TELEMETRY=off PATH=$bin:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+  echo "HOME=$fake_home CUA_HOME=$cua_home CUA_CREDENTIAL_STORE=file CUA_RELAY_URL=$CUA_HARNESS_RELAY_URL CUA_OIDC_ISSUER=$CUA_HARNESS_ISSUER CUA_MESH=off PATH=$bin:/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
 }
 cua() { env -i $(machine_env) "$bin/cua" "$@"; }
 

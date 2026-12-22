@@ -27,7 +27,7 @@ def recorded_adb(monkeypatch):
         return result
 
     monkeypatch.setattr(subprocess, "run", run)
-    sandbox = Sandbox(transport, name="recorded-android", _telemetry_enabled=False)
+    sandbox = Sandbox(transport, name="recorded-android")
 
     def fail_with(exception):
         nonlocal error

@@ -1,6 +1,6 @@
 # Cua installers
 
-Two scripts build and install the `cua` CLI, cua-spacesd, the Cua Spaces app and agent extras from a repository checkout, then sign in and set up your AI coding agents with `cua auth login`. Two more remove them again: [`uninstall.sh` and `uninstall.ps1`](#uninstall).
+Two scripts build and install the `cua-spaces` CLI (linked as `cua` unless an existing `cua 1.0+` is kept), cua-spacesd, the Cua Spaces app and agent extras from a repository checkout, then sign in and set up your AI coding agents with `cua auth login`. Two more remove them again: [`uninstall.sh` and `uninstall.ps1`](#uninstall).
 
 ```sh
 git clone https://github.com/chriswritescode-dev/cua.git
@@ -81,19 +81,19 @@ Questions read from the terminal, never from the script on stdin. With no termin
 
 | | CLI and cua-spacesd | App |
 |---|---|---|
-| macOS | `~/.local/bin/cua` and `~/.local/bin/cua-spacesd` (`/usr/local/bin` as root) | `/Applications` if writable, else `~/Applications` (macOS 26 or later, skipped on older macOS) |
-| Linux | same as macOS | No source app build yet; the CLI and cua-spacesd install normally |
-| Windows | `%LOCALAPPDATA%\Programs\cua\bin\cua.exe` and `cua-spacesd.exe` | No source app build yet; the CLI and cua-spacesd install normally |
+| macOS | `~/.local/bin/cua-spaces` and `~/.local/bin/cua-spacesd` (`/usr/local/bin` as root), with a `cua -> cua-spaces` symlink unless an existing `cua 1.0+` is kept | `/Applications` if writable, else `~/Applications` (macOS 26 or later, skipped on older macOS) |
+| Linux | same as macOS | No source app build yet; the CLI and cua-spacesd install normally, migrating a legacy AppImage at `~/.local/bin/cua-spaces` to `cua-spaces-app` |
+| Windows | `%LOCALAPPDATA%\Programs\cua\bin\cua-spaces.exe` and `cua-spacesd.exe`, with a `cua.exe` link unless an existing `cua 1.0+` is kept | No source app build yet; the CLI and cua-spacesd install normally |
 
-cua-host finds cua-spacesd next to the running `cua`, which is why both binaries go to the same directory.
+cua-host finds cua-spacesd next to the running `cua-spaces` (or the `cua` symlink), which is why both binaries go to the same directory.
 
 cua-driver lands where install-local puts it: `~/.local/bin/cua-driver-local` (or `DIR/bin` with `--prefix` on macOS and Linux), `%LOCALAPPDATA%\Programs\Cua\cua-driver-local\bin` on Windows. install.sh adds `cua-driver` next to it. On Windows the driver keeps its own directory even with `--prefix`.
 
 On Linux and macOS, when the bin dir is not on PATH, install.sh in a terminal asks once ("Add ... to PATH in ~/.zshrc? [Y/n]", Enter = yes). Without a terminal, or with `--yes`, it prints the exact one-line command for your shell instead and never edits a profile unless you pass `--modify-path`; `--no-modify-path` never edits it. `--pair` runs the CLI by its absolute path, so it works before PATH changes. install.ps1 adds the user PATH by default (`-NoModifyPath` opts out). `--mode` writes `~/.cua/spaces-install-mode`, which the app reads on first launch.
 
-`--pair` (`-Pair`) on a computer that already has Cua reuses what is there: a `cua` that knows `host setup --pair` (on PATH, in `~/.local/bin`, or inside the Cua Spaces app) and, on macOS, the installed app. It then builds nothing. `--prefix` and `CUA_INSTALL_REINSTALL=1` build anyway; an older `cua` without `--pair` is replaced as before.
+`--pair` (`-Pair`) on a computer that already has Cua reuses what is there: a `cua-spaces` (or legacy `cua`) that knows `host setup --pair` (on PATH, in `~/.local/bin`, or inside the Cua Spaces app) and, on macOS, the installed app. It then builds nothing. `--prefix` and `CUA_INSTALL_REINSTALL=1` build anyway; an older `cua` without `--pair` is replaced as before.
 
-MDM on macOS: `apps/cua-spaces/scripts/build-pkg.sh` builds a `.pkg` (signed with `--sign`, install mode baked with `--mode`) that installs the app and links `/usr/local/bin/cua` to the CLI bundled inside it. The macOS app is the SwiftUI app (`apps/cua-spaces-macos`, `scripts/build-release.sh`), which carries the CLI as `Contents/MacOS/cua`; the Linux and Windows Electron app (`apps/cua-spaces-desktop`) bundles it itself.
+MDM on macOS: `apps/cua-spaces/scripts/build-pkg.sh` builds a `.pkg` (signed with `--sign`, install mode baked with `--mode`) that installs the app and links `/usr/local/bin/cua-spaces` to the CLI bundled inside it (without creating `/usr/local/bin/cua`, and removing a stale `/usr/local/bin/cua -> Cua Spaces.app` symlink when `cua 1.0+` is elsewhere on PATH). The macOS app is the SwiftUI app (`apps/cua-spaces-macos`, `scripts/build-release.sh`), which carries the CLI as `Contents/MacOS/cua`; the Linux and Windows Electron app (`apps/cua-spaces-desktop`) bundles it itself.
 
 ## Uninstall
 
@@ -127,10 +127,10 @@ What it removes, in this order (each step is best effort and bounded, so one fai
 4. `cua daemon stop`, and the Cua Volume mount (`~/Cua Volume` on macOS, `~/cua-volume` on Linux) is unmounted before any file is deleted.
 5. Signs out (`cua auth logout`, which revokes the session) and removes a leftover `credentials.json`.
 6. The app: `Cua Spaces.app` in `/Applications` and `~/Applications` (macOS, only when its bundle id is Cua's). On macOS the permissions macOS granted the app are reset with `tccutil` while the app is still installed; `--keep-permissions` skips the reset.
-7. The CLI: `~/.local/bin/cua`, `/usr/local/bin/cua` (and `DIR/bin/cua`), only when it is the Cua CLI (`cua --version` says `cua X.Y.Z`, or a link into the app). A `cua` from pip, npm or Homebrew is left alone and named.
+7. The CLI: `~/.local/bin/cua-spaces`, `~/.local/bin/cua`, `/usr/local/bin/cua-spaces`, `/usr/local/bin/cua` (and the `DIR/bin` ones), only when they are the Cua CLI (`--version` says `cua X.Y.Z`, or a link into the app). A standalone `cua 1.0+` (the separate Cua Cloud CLI) and a `cua` from pip, npm or Homebrew are left alone and named.
 8. The `# Added by the cua installer` PATH line in your shell profile (kept while `cua-driver` or `lume` still lives in the same folder).
 9. Credentials: the macOS Keychain items of service `run.cua.ai` and `staging.run.cua.ai`, and the Windows Credential Manager entries `cua-cli.*.run.cua.ai`. With `--delete-spaces` also the Keyvault master key (`Cua Keyvault`).
-10. Settings and caches: in `~/.cua` the config, caches, telemetry, runtimes, skills, the host folder and the Cua Volume cache; on macOS the app's Application Support, Preferences, Caches, saved state and WebKit folders. Everything else in `~/.cua` (sandboxes, vmm, images, `volume/data`, the Keyvault, trajectories, the Spaces registry) stays until you pass `--delete-spaces`.
+10. Settings and caches: in `~/.cua` the config, caches, runtimes, skills, the host folder and the Cua Volume cache; on macOS the app's Application Support, Preferences, Caches, saved state and WebKit folders. Everything else in `~/.cua` (sandboxes, vmm, images, `volume/data`, the Keyvault, trajectories, the Spaces registry) stays until you pass `--delete-spaces`.
 
 Tests: `uninstall.Tests.ps1` (every step that touches the machine is mocked) and `test_uninstall.py` (a throwaway HOME, recording fakes for `cua`, `launchctl`, `systemctl`, `security`, and an `rm` that refuses anything outside the sandbox).
 

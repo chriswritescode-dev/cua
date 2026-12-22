@@ -41,9 +41,6 @@ SHM_MIB=${SHM_MIB:-256}
 OUT=${OUT:-results}
 mkdir -p "$OUT"
 rm -f "$OUT"/*.jsonl
-# Benchmarks are not product usage: no anonymous telemetry.
-export DO_NOT_TRACK=1 CUA_TELEMETRY=0
-
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 log() { echo "[$(date +%H:%M:%S)] $*" >&2; }
 
