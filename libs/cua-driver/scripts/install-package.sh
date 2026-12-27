@@ -1,10 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-version="${CUA_DRIVER_PACKAGE_VERSION:-@VERSION@}"
+registry="https://git.lab.cstech.dev"
 requirement='identifier "com.trycua.driver.local" and certificate leaf = H"3815f5a0dc5cd4d67ee25b10525d03ebf63babda"'
-zip="cua-driver-$version-macos-arm64.zip"
-url="https://git.lab.cstech.dev/api/packages/tooling/generic/cua-driver/$version/$zip"
 app="/Applications/CuaDriverLocal.app"
 home_dir="$HOME/.cua-driver-local"
 link="$HOME/.local/bin/cua-driver-local"
@@ -12,11 +10,33 @@ label="com.trycua.cua-driver-local"
 plist="$HOME/Library/LaunchAgents/$label.plist"
 
 die() { echo "error: $*" >&2; exit 1; }
-[[ "$version" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || die "invalid version: $version"
+check=0
+case "${1:-}" in
+    "") ;;
+    --check) check=1 ;;
+    *) die "usage: install-package.sh [--check]" ;;
+esac
 [ "$(uname -s)" = Darwin ] || die "this build is for macOS"
 [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = 1 ] || die "this build needs Apple Silicon"
 [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 13 ] || die "this build needs macOS 13 or later"
 [ "$(id -u)" -ne 0 ] || die "do not run this with sudo"
+
+page="$(curl -qfsSL --proto '=https' --connect-timeout 10 --max-time 30 -o /dev/null -w '%{url_effective}' "$registry/tooling/-/packages/generic/cua-driver")" \
+    || die "could not reach $registry"
+version="${page##*/}"
+[[ "$version" =~ ^[0-9]+(\.[0-9]+){2,3}$ ]] || die "invalid version: $version"
+installed="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist" 2>/dev/null || echo none)"
+if [ "$installed" != none ] && [ "$(printf '%s\n' "$installed" "$version" | sort -V | tail -1)" = "$installed" ]; then
+    echo "Cua Driver $installed is up to date (latest published: $version)"
+    exit 0
+fi
+if [ "$check" = 1 ]; then
+    echo "Cua Driver $version is available (installed: $installed)"
+    echo "Install it with: cua-driver-local update --apply"
+    exit 0
+fi
+zip="cua-driver-$version-macos-arm64.zip"
+url="$registry/api/packages/tooling/generic/cua-driver/$version/$zip"
 
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

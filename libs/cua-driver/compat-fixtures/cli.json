@@ -28,6 +28,8 @@
     ["telemetry", "disable"],
     ["telemetry", "install-event"],
     ["dump-docs", "--type", "cli", "--pretty"],
+    ["update"],
+    ["update", "--apply"],
     ["version"]
   ]
 }

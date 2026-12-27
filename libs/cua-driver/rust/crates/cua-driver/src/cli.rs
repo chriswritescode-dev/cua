@@ -130,6 +130,7 @@ fn run_finite(command: Cmd) {
     let inventory = crate::inspect_tools_without_runtime;
     match command {
         Cmd::Mcp(_) | Cmd::Serve(_) => unreachable!("long-lived commands return to main"),
+        Cmd::Update { apply } => run_update(apply),
         Cmd::Version => println!("cua-driver {}", env!("CARGO_PKG_VERSION")),
         Cmd::ListTools => tools::list(&inventory()),
         Cmd::Describe { tool } => tools::describe(&inventory(), &tool),
@@ -210,6 +211,23 @@ fn run_finite(command: Cmd) {
                 _ => serde_json::json!({ "cli": docs::cli(), "mcp": tools::docs(&inventory()) }),
             };
             print_json(&docs, pretty);
+        }
+    }
+}
+
+fn run_update(apply: bool) {
+    const INSTALLER: &str = include_str!("../../../../scripts/install-package.sh");
+    let mut installer = std::process::Command::new("bash");
+    installer.args(["-c", INSTALLER, "cua-driver-update"]);
+    if !apply {
+        installer.arg("--check");
+    }
+    match installer.status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => exit(status.code().unwrap_or(1)),
+        Err(error) => {
+            eprintln!("cua-driver: could not run the installer: {error}");
+            exit(1);
         }
     }
 }

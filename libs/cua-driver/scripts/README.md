@@ -7,7 +7,7 @@ Install, uninstall, local-build, and VM sync helpers for cua-driver.
 | `install.sh` / `install.ps1` | Install released cua-driver binaries |
 | `install-local.sh` / `install-local.ps1` | Build this checkout as the separate `cua-driver-local` product |
 | `publish-package.sh` | Build, sign and upload the macOS driver to the `tooling` packages, keeping the newest two versions (`--dry-run` skips the upload) |
-| `install-package.sh` | Install a published driver with telemetry turned off |
+| `install-package.sh` | Install the newest published driver with telemetry turned off; the driver embeds it for `update` |
 | `uninstall-local.sh` / `uninstall-local.ps1` | Remove only the source-built `cua-driver-local` product |
 | `uninstall.sh` / `uninstall.ps1` | Remove installed driver artifacts |
 | `_install-common.sh` / `_install-common.psm1` | Shared install helper logic |
@@ -17,7 +17,9 @@ Install, uninstall, local-build, and VM sync helpers for cua-driver.
 
 ## Published macOS package
 
-Install or update to the newest published driver on an Apple Silicon Mac:
+An installed driver checks for a newer package with `cua-driver-local update`
+and installs it with `cua-driver-local update --apply`. For a first install on
+an Apple Silicon Mac:
 
 ```bash
 registry=https://git.lab.cstech.dev

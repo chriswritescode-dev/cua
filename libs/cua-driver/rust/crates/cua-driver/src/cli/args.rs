@@ -93,6 +93,19 @@ Examples:
         command: Option<SessionsCommand>,
     },
 
+    /// Check the tooling package registry for a newer driver (Apple Silicon macOS only).
+    #[command(after_help = "\
+Examples:
+  # Check for a newer driver
+  cua-driver update
+  # Install it and restart the daemon
+  cua-driver update --apply")]
+    Update {
+        /// Install the newest published driver.
+        #[arg(long)]
+        apply: bool,
+    },
+
     /// List every registered MCP tool with a one-line description.
     #[command(after_help = "Examples:\n  # List every tool\n  cua-driver list-tools")]
     ListTools,

@@ -68,7 +68,7 @@ codesign --verify --deep --strict -R="$requirement" "$app" \
 
 zip="cua-driver-$version-macos-arm64.zip"
 ditto -c -k --norsrc --noextattr --keepParent "$app" "$tmp/$zip"
-sed "s/@VERSION@/$version/" "$scripts/install-package.sh" > "$tmp/install.sh"
+cp "$scripts/install-package.sh" "$tmp/install.sh"
 url="$registry/api/packages/$package/$version"
 if [ "$dry_run" = 1 ]; then
     echo "Dry run: $version is ready and signed; nothing was uploaded"
